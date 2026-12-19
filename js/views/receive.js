@@ -8,7 +8,7 @@ import { startCameraScan, readQrFromFile } from '../qr.js';
 export async function receiveText(text) {
   const res = await applyDecoded(decodeAny(text));
   const m = res.meeting;
-  if (res.what === 'names') toast(res.glasses.length ? `${res.glasses.map((i) => `잔 ${i + 1}`).join(', ')}이 공개됐어요. 써 둔 기록은 그대로예요.` : '공개된 잔이 없어요.');
+  if (res.what === 'names') toast(res.glasses.length ? `공개된 잔: ${res.glasses.map((i) => `잔 ${i + 1}`).join(', ')}. 써 둔 기록은 그대로예요.` : '공개된 잔이 없어요.');
   else toast('모임을 받았어요.');
   go(`#/meeting/${m.key}`);
   return m;

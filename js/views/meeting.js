@@ -20,7 +20,7 @@ export async function meetingView(key) {
     for (const [j, n] of byGlass.entries()) {
       if (!n) continue;
       const want = j === i ? on : false;
-      if (!!n.fav !== want) await notes.put(normalizeNote({ ...n, fav: want, updatedAt: n.updatedAt }));
+      if (!!n.fav !== want) await notes.put(normalizeNote({ ...n, fav: want, updatedAt: Date.now() }));
     }
     meetingView(key);
   };

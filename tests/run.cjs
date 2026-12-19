@@ -381,6 +381,338 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await ctx.close();
   });
 
+  // ---------- 2단계 (v0.2.0) ----------
+  // 지어낸 8잔(측정 조건과 같은 꼴). 실제 와인 목록이 아니다.
+  const FAKE8 = [
+    ['red', '가상 샤토 몽블루 리저브', ['메를로', '카베르네 소비뇽'], '프랑스 보르도', '2018'],
+    ['red', 'Domaine Fictif Vieilles Vignes', ['피노 누아'], '프랑스 부르고뉴', '2020'],
+    ['white', '가상 에스테이트 소비뇽 블랑', ['소비뇽 블랑'], '뉴질랜드 말버러', '2022'],
+    ['red', 'Tenuta Immaginaria Rosso', ['산지오베제'], '이탈리아 토스카나', '2019'],
+    ['sparkling', '가상 브뤼 스파클링', ['샤르도네', '피노 누아'], '프랑스 샹파뉴', 'NV'],
+    ['red', 'Bodega Ficticia Crianza', ['템프라니요'], '스페인 리오하', '2017'],
+    ['white', '가상 리슬링 카비네트', ['리슬링'], '독일 모젤', '2021'],
+    ['red', 'Fake Ridge Shiraz', ['시라/쉬라즈'], '호주 바로사', '2019'],
+  ].map(([color, name, grapes, region, vintage]) => ({ color, name, grapes, region, vintage, producer: '' }));
+  const SHOTS = process.env.SHOTS ? path.join(ROOT, 'docs', 'screenshots') : null;
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  const shot = async (page, name) => { if (SHOTS) await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); };
+  const shotCtx = (opts = {}) => newContext(SHOTS ? { ...opts, deviceScaleFactor: 2 } : opts, base);
+  // 주최자 휴대폰에 모임을 바로 넣고 목록·공개 코드를 만든다
+  const hostCodes = (page, m, only) => page.evaluate(async ({ m, only }) => {
+    const { hostSave } = await import('./js/meetings.js');
+    const c = await import('./js/codec.js');
+    await hostSave(m);
+    return { list: c.toLongCode(c.encodeList(m)), reveal: c.toLongCode(c.encodeReveal(m, only)) };
+  }, { m, only });
+  const receive = async (page, code) => {
+    await page.goto(base + '#/receive');
+    await page.fill('#code-input', code);
+    await page.getByRole('button', { name: '넣기', exact: true }).click();
+    await page.waitForFunction(() => location.hash.startsWith('#/meeting/'));
+    await page.locator('#serve-order').waitFor();
+  };
+  const FORBIDDEN_SHOWN = /인문학|수료|정답|틀림|채점|평가/;
+
+  await test('5단계 저장과 표시: 맛 척도를 5단계로 고르고 저장하면 기록 보기에 5칸 막대와 말로 나온다', async () => {
+    const ctx = await shotCtx(); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.fill('#wine-name', '가상 와인 다섯');
+    await page.getByRole('radio', { name: '레드' }).click();
+    await openFold(page, 'fold-taste');
+    const acid = page.locator('[data-scale=acidity]');
+    assert.equal(await acid.getByRole('radio').count(), 5);
+    await acid.getByRole('radio', { name: '약간 높음' }).click();
+    await page.locator('[data-scale=body]').getByRole('radio', { name: '아주 묵직함' }).click();
+    await page.locator('[data-scale=tannin]').getByRole('radio', { name: '거의 없음' }).click();
+    await shot(page, 'note-form-5-levels');
+    const id = await saveNote(page);
+    const n = (await allNotes(page)).find((x) => x.id === id);
+    assert.equal(n.acidity, 3); assert.equal(n.body, 4); assert.equal(n.tannin, 0); assert.equal(n.v, 2);
+    await page.goto(base + `#/note/${id}`);
+    await page.getByRole('heading', { name: '가상 와인 다섯' }).waitFor();
+    const row = page.locator('.detail-row', { hasText: '산도' });
+    assert.match(await row.innerText(), /약간 높음/);
+    assert.equal(await row.locator('.scale-bar span').count(), 5);
+    assert.equal(await row.locator('.scale-bar span.on').count(), 4);
+    assert.match(await page.locator('.detail-row', { hasText: '바디' }).innerText(), /아주 묵직함/);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('타닌 숨김: 화이트·스파클링·로제는 타닌을 묻지 않고, 레드는 묻는다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.locator('#save-note').waitFor();
+    await openFold(page, 'fold-taste');
+    for (const [color, shown] of [['화이트', 0], ['스파클링', 0], ['로제', 0], ['레드', 1]]) {
+      await page.getByRole('radio', { name: color, exact: true }).click();
+      assert.equal(await page.locator('[data-scale=tannin]').count(), shown, `${color} 타닌`);
+    }
+    await page.getByRole('radio', { name: '로제', exact: true }).click();
+    const id = await saveNote(page);
+    assert.equal((await allNotes(page)).find((x) => x.id === id).tannin, null);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('소개 QR 왕복: 주최자가 테마·소개를 넣으면 남은 글자 수가 보이고, 참석자는 QR로 받아 소개 아래 마시는 순서를 본다', async () => {
+    const hctx = await shotCtx(); const host = await hctx.newPage(); const herrs = await watchErrors(host);
+    await onboard(host, base, '주최자');
+    await host.goto(base + '#/host');
+    await host.getByRole('button', { name: '＋ 새 모임 만들기' }).click();
+    await host.fill('#m-label', '가상 동네 와인 모임'); await host.locator('#m-label').dispatchEvent('change');
+    await host.fill('#m-theme', '겨울밤, 구대륙과 신대륙 한 잔씩'); await host.locator('#m-theme').dispatchEvent('change');
+    assert.equal(await host.locator('#m-intro').getAttribute('maxlength'), '100');
+    assert.equal(await host.locator('#m-intro-left').innerText(), '100자 남았어요');
+    const intro = '가볍게 시작해서 묵직하게 마쳐요.\nBring your favorite cheese!\n편하게 오세요.';
+    await host.fill('#m-intro', intro);
+    assert.equal(await host.locator('#m-intro-left').innerText(), `${100 - intro.length}자 남았어요`);
+    await host.locator('#m-intro').dispatchEvent('change');
+    for (const [color, name, hidden] of [['레드', '가상 와인 하나', false], ['화이트', '가상 와인 둘', true], ['레드', '가상 와인 셋', false]]) {
+      await host.locator('#add-glass').click();
+      await host.locator('#g-name').waitFor();
+      await host.getByRole('radio', { name: color }).click();
+      await host.fill('#g-name', name); await host.locator('#g-name').dispatchEvent('change');
+      if (hidden) await host.locator('#g-hidden').check();
+      await host.locator('#glass-done').click();
+      await host.locator('#add-glass').waitFor();
+    }
+    await shot(host, 'host-meeting-intro');
+    await host.locator('#go-share').click();
+    await host.locator('.qr-holder canvas').waitFor();
+    await shot(host, 'host-share');
+    const png = path.join(tmp, 'intro-qr.png');
+    fs.writeFileSync(png, Buffer.from((await host.locator('.qr-holder canvas').evaluate((c) => c.toDataURL('image/png'))).split(',')[1], 'base64'));
+
+    const actx = await shotCtx(); const me = await actx.newPage(); const errs = await watchErrors(me);
+    await onboard(me, base);
+    await me.goto(base + '#/receive');
+    await me.locator('#qr-photo').setInputFiles(png);
+    await me.getByRole('heading', { name: '가상 동네 와인 모임' }).waitFor();
+    assert.equal(await me.locator('.meeting-theme').innerText(), '겨울밤, 구대륙과 신대륙 한 잔씩');
+    assert.equal(await me.locator('.meeting-intro-text').evaluate((e) => e.textContent), intro);
+    // 소개가 마시는 순서보다 위에
+    const order = await me.evaluate(() => document.querySelector('#meeting-intro').compareDocumentPosition(document.querySelector('#serve-order')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(order);
+    assert.deepEqual(await me.locator('#serve-order .glass-title').allInnerTexts(), ['잔 1 · 가상 와인 하나', '잔 2', '잔 3 · 가상 와인 셋']);
+    assert.ok(!(await me.locator('#serve-order').innerText()).includes('가상 와인 둘'));
+    await shot(me, 'attendee-meeting-intro');
+    assert.deepEqual(herrs, []); assert.deepEqual(errs, []);
+    await hctx.close(); await actx.close();
+  });
+
+  await test('QR 한계: 측정 조건(지어낸 8잔+테마+소개 100자)은 오류 정정 L, 버전 20 안의 QR로 나가고, 넘으면 코드로 보내라는 안내가 나온다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base, '주최자');
+    const ko = '오늘은 가볍게 시작해 묵직하게 마칩니다 치즈를 가져오셔도 좋아요 ';
+    const intro = ko.repeat(4).slice(0, 100);
+    const m = { key: '2468', label: '가상 동네 와인 모임', date: '2027-01-08', theme: '겨울밤, 구대륙과 신대륙 한 잔씩', intro, glasses: FAKE8.map((g) => ({ ...g, hidden: false })) };
+    const info = await page.evaluate(async (m) => {
+      const c = await import('./js/codec.js'); const q = await import('./js/qr.js');
+      const t = c.encodeList(m);
+      return { bytes: new TextEncoder().encode(t).length, fits: q.fitsQr(t), max: q.MAX_QR_VERSION, introMax: c.INTRO_MAX };
+    }, m);
+    assert.equal(info.max, 20); assert.equal(info.introMax, 100); assert.ok(info.fits, `${info.bytes}바이트`);
+    assert.ok(info.bytes <= 858, `${info.bytes}바이트`); // 버전 20, 오류 정정 L의 바이트 칸
+    await hostCodes(page, m, null);
+    await page.goto(base + '#/host/share/2468');
+    await page.locator('.qr-holder canvas').waitFor();
+    assert.ok(Number(await page.locator('.qr-holder').getAttribute('data-qr-version')) <= 20);
+    // 잔 이름을 길게 하면 넘친다
+    const big = { ...m, key: '2469', glasses: m.glasses.map((g) => ({ ...g, producer: '가상 양조장 이름이 꽤 긴 곳 리저브 셀렉션' })) };
+    await hostCodes(page, big, null);
+    await page.goto(base + '#/host/share/2469');
+    await page.locator('#send-list-too-big').waitFor();
+    assert.match(await page.locator('#send-list-too-big').innerText(), /코드를 복사해/);
+    assert.equal(await page.locator('.qr-holder canvas').count(), 0);
+    assert.match(await page.locator('#send-list-code').inputValue(), /EGB/);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('블라인드 공개 전후 화면: 공개 전에는 잔 번호만, 일부만 공개하면 그 잔만 이름이 나오고, 기록 보기에 내 짐작과 실제가 나란히 보인다', async () => {
+    const hctx = await newContext({}, base); const host = await hctx.newPage(); const herrs = await watchErrors(host);
+    await onboard(host, base, '주최자');
+    const m = { key: '1357', label: '가상 블라인드 모임', date: '2027-01-08', theme: '', intro: '', glasses: FAKE8.slice(0, 4).map((g, i) => ({ ...g, hidden: i >= 1 && i <= 2 })) };
+    await hostCodes(host, m, null);
+    await host.goto(base + '#/host/share/1357');
+    await host.locator('#reveal-picks input').first().waitFor();
+    assert.equal(await host.locator('#reveal-picks input').count(), 2);
+    await host.locator('#reveal-picks input[data-glass="2"]').uncheck(); // 잔 2만 먼저
+    await host.locator('#show-reveal').click();
+    const reveal1 = await host.locator('#send-reveal-code').inputValue();
+    await host.locator('#reveal-picks input[data-glass="1"]').uncheck();
+    await host.locator('#reveal-picks input[data-glass="2"]').check();
+    await host.locator('#show-reveal').click();
+    const reveal2 = await host.locator('#send-reveal-code').inputValue();
+    const list = await host.locator('#send-list-code').inputValue();
+    for (const name of [m.glasses[1].name, m.glasses[2].name]) assert.ok(!list.includes(name));
+
+    const actx = await shotCtx(); const me = await actx.newPage(); const errs = await watchErrors(me);
+    await onboard(me, base);
+    await receive(me, list);
+    await me.getByRole('heading', { name: '가상 블라인드 모임' }).waitFor();
+    assert.deepEqual(await me.locator('#serve-order .glass-title').allInnerTexts(), ['잔 1 · 가상 샤토 몽블루 리저브', '잔 2', '잔 3', '잔 4 · Tenuta Immaginaria Rosso']);
+    await me.locator('.glass-item').nth(1).getByRole('link', { name: '기록하기' }).click();
+    await me.locator('#blind-hint').waitFor();
+    await me.fill('#region', '가상 짐작 산지');
+    await me.locator('#grape-suggest').getByRole('button', { name: '피노 누아' }).click();
+    await me.getByRole('radio', { name: '별 4개' }).click();
+    const id = await saveNote(me);
+    await me.goto(base + `#/note/${id}`);
+    await me.locator('#blind-before').waitFor();
+    await me.getByRole('heading', { name: '잔 2 (나중에 공개)' }).waitFor();
+    await shot(me, 'blind-before');
+    await receive(me, reveal1);
+    await me.getByText('잔 2 · Domaine Fictif Vieilles Vignes').waitFor();
+    assert.deepEqual(await me.locator('#serve-order .glass-title').allInnerTexts(), ['잔 1 · 가상 샤토 몽블루 리저브', '잔 2 · Domaine Fictif Vieilles Vignes', '잔 3', '잔 4 · Tenuta Immaginaria Rosso']);
+    await me.getByRole('link', { name: '공개 QR·코드 받기' }).waitFor(); // 잔 3이 아직 남음
+    await shot(me, 'attendee-meeting-partial-reveal');
+    await me.goto(base + `#/note/${id}`);
+    await me.locator('#blind-after').waitFor();
+    await me.getByRole('heading', { name: 'Domaine Fictif Vieilles Vignes' }).waitFor();
+    const table = await me.locator('table.compare').innerText();
+    assert.match(table, /내가 짐작한 것/); assert.match(table, /가상 짐작 산지/); assert.match(table, /프랑스 부르고뉴/); assert.match(table, /피노 누아/);
+    assert.ok(!FORBIDDEN_SHOWN.test(await me.locator('main').innerText()));
+    await shot(me, 'blind-after');
+    await receive(me, reveal2);
+    await me.getByText('잔 3 · 가상 에스테이트 소비뇽 블랑').waitFor();
+    assert.equal(await me.getByRole('link', { name: '공개 QR·코드 받기' }).count(), 0);
+    assert.deepEqual(herrs, []); assert.deepEqual(errs, []);
+    await hctx.close(); await actx.close();
+  });
+
+  await test('공개 QR을 받아도 써 둔 기록은 하나도 바뀌지 않는다(목록을 다시 받아도 그대로)', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const m = { key: '9753', label: '가상 그대로 모임', date: '2027-01-08', glasses: FAKE8.slice(0, 3).map((g) => ({ ...g, hidden: true })) };
+    const codes = await hostCodes(page, m, null);
+    await receive(page, codes.list);
+    for (let i = 0; i < 3; i++) {
+      await page.goto(base + `#/new/m/9753/${i}`);
+      await page.locator('#save-note').waitFor();
+      await page.getByRole('radio', { name: `별 ${i + 2}개` }).click();
+      await page.fill('#comment', `가상 소감 ${i + 1}`);
+      await page.fill('#vintage', '2015');
+      await page.fill('#region', `짐작 산지 ${i + 1}`);
+      await saveNote(page);
+    }
+    const raw = () => page.evaluate(() => new Promise((res) => {
+      const r = indexedDB.open('easy-glass');
+      r.onsuccess = () => { const q = r.result.transaction('notes').objectStore('notes').getAll(); q.onsuccess = () => { res(q.result.sort((a, b) => a.glass - b.glass)); r.result.close(); }; };
+    }));
+    const before = await raw();
+    assert.equal(before.length, 3);
+    await receive(page, codes.reveal);
+    await page.getByText('잔 1 · 가상 샤토 몽블루 리저브').waitFor();
+    assert.deepEqual(await raw(), before);
+    await receive(page, codes.list);
+    await page.getByText('잔 1 · 가상 샤토 몽블루 리저브').waitFor(); // 공개된 잔은 다시 받아도 공개된 채
+    assert.deepEqual(await raw(), before);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('결과 카드: 별칭·모임 이름·날짜·테마와 잔마다 별점·소감, ♥ 오늘의 한 잔이 들어간 이미지를 만들어 내려받는다. 한글이 깨지지 않는다', async () => {
+    const ctx = await shotCtx({ acceptDownloads: true }); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base, '포도알');
+    const m = { key: '8642', label: '가상 동네 와인 모임', date: '2027-01-08', theme: '겨울밤, 구대륙과 신대륙 한 잔씩', intro: '', glasses: FAKE8.slice(0, 4).map((g, i) => ({ ...g, hidden: i === 3 })) };
+    const codes = await hostCodes(page, m, null);
+    await receive(page, codes.list);
+    const rates = [3, 5, 4, 2];
+    for (let i = 0; i < 4; i++) {
+      await page.goto(base + `#/new/m/8642/${i}`);
+      await page.locator('#save-note').waitFor();
+      await page.getByRole('radio', { name: `별 ${rates[i]}개` }).click();
+      if (i !== 2) await page.fill('#comment', ['과일 향이 산뜻했어요', '부드럽고 오래 남아요', '', '다음에 또 마셔 보고 싶어요'][i]);
+      await saveNote(page);
+    }
+    await page.goto(base + '#/meeting/8642');
+    await page.locator('#make-result').waitFor();
+    // ♥를 고르지 않으면 별점이 가장 높은 잔(잔 2)
+    const fav = await page.evaluate(async () => {
+      const mm = await import('./js/meetings.js');
+      const meet = await mm.getMeeting('8642');
+      return mm.favoriteIndex(mm.notesByGlass(meet, await mm.meetingNotes('8642')));
+    });
+    assert.equal(fav, 1);
+    await page.getByRole('button', { name: '잔 3 오늘의 한 잔으로 고르기' }).click();
+    await page.locator('.fav-btn.on').waitFor();
+    assert.equal(await page.locator('.fav-btn.on').count(), 1);
+    await page.locator('#make-result').click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '결과 카드 내려받기' }).click()]);
+    assert.match(dl.suggestedFilename(), /^easy-glass-result-\d{8}\.png$/);
+    const file = path.join(tmp, dl.suggestedFilename());
+    await dl.saveAs(file);
+    const buf = fs.readFileSync(file);
+    assert.equal(buf.slice(1, 4).toString(), 'PNG');
+    assert.equal(buf.readUInt32BE(16), 1080);
+    // 카드에 그린 글: 그리는 명령을 가로채어 확인(가격·회비 없음)
+    const drawn = await page.evaluate(async () => {
+      const texts = [];
+      const orig = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (s, ...a) { texts.push(String(s)); return orig.call(this, s, ...a); };
+      const { resultCard } = await import('./js/share.js');
+      const blob = await resultCard({ nickname: '포도알', label: '가상 동네 와인 모임', date: '2027-01-08', theme: '겨울밤, 구대륙과 신대륙 한 잔씩', rows: [{ glass: '잔 1', name: '가상 와인', color: 'red', rating: 4, comment: '가상 소감', fav: true }] });
+      CanvasRenderingContext2D.prototype.fillText = orig;
+      return { texts, size: blob.size };
+    });
+    const all = drawn.texts.join('\n');
+    for (const want of ['가상 동네 와인 모임', '포도알님의 기록', '겨울밤, 구대륙과 신대륙 한 잔씩', '♥ 오늘의 한 잔', '가상 소감', '2027']) assert.ok(all.includes(want), want);
+    assert.ok(!/가격|회비|원\b|₩/.test(all));
+    assert.ok(!FORBIDDEN_SHOWN.test(all));
+    // 한글이 네모(□)로 깨지지 않는지: 기기 글꼴로 '가'와 '□' 모양이 다른지 본다
+    const glyph = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 80; c.height = 80; const x = c.getContext('2d');
+      const sig = (ch) => { x.clearRect(0, 0, 80, 80); x.font = '700 60px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif'; x.fillText(ch, 5, 65); return Array.from(x.getImageData(0, 0, 80, 80).data).join(','); };
+      return { ga: sig('가'), na: sig('나'), tofu: sig('\uFFFF') };
+    });
+    assert.notEqual(glyph.ga, glyph.na); assert.notEqual(glyph.ga, glyph.tofu);
+    if (SHOTS) fs.copyFileSync(file, path.join(SHOTS, 'result-card.png'));
+    await shot(page, 'attendee-result-card');
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('0.1.0 기록 변환: 3단계(낮음·중간·높음) 기록은 앱을 열 때 한 번 1·3·5단계로 바뀌고, 0.1.0에서 내보낸 파일도 바꿔서 되살린다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const old = (id, name, extra) => ({ id, name, date: '2026-12-20', color: 'red', rating: 4, comment: '', createdAt: 1, updatedAt: 1766000000000, depth: 0, noseIntensity: 1, sweetness: 0, acidity: 2, tannin: 1, alcohol: 2, body: 1, finish: 2, grapes: [], aromas: [], aromaCustom: [], ...extra });
+    // v0.1.0이 남긴 그대로(형식 표시 v 없음) 넣는다
+    await page.evaluate((rec) => new Promise((res) => {
+      const r = indexedDB.open('easy-glass');
+      r.onsuccess = () => { const t = r.result.transaction('notes', 'readwrite'); t.objectStore('notes').put(rec); t.oncomplete = () => { r.result.close(); res(); }; };
+    }), old('old-1', '가상 옛 기록'));
+    await page.reload();
+    await page.getByRole('link', { name: '모임 받기' }).waitFor();
+    const raw = await page.evaluate(() => new Promise((res) => {
+      const r = indexedDB.open('easy-glass');
+      r.onsuccess = () => { const q = r.result.transaction('notes').objectStore('notes').get('old-1'); q.onsuccess = () => { res(q.result); r.result.close(); }; };
+    }));
+    assert.equal(raw.v, 2);
+    assert.deepEqual([raw.depth, raw.noseIntensity, raw.sweetness, raw.acidity, raw.tannin, raw.alcohol, raw.body, raw.finish], [0, 2, 0, 4, 2, 4, 2, 4]);
+    assert.equal(raw.updatedAt, 1766000000000);
+    await page.goto(base + '#/note/old-1');
+    assert.match(await page.locator('.detail-row', { hasText: '산도' }).innerText(), /높음/);
+    assert.match(await page.locator('.detail-row', { hasText: '바디' }).innerText(), /중간/);
+    // 다시 열어도 또 바뀌지 않는다
+    await page.reload();
+    await page.locator('.detail-row', { hasText: '산도' }).waitFor();
+    assert.equal((await allNotes(page)).find((x) => x.id === 'old-1').acidity, 4);
+    // 0.1.0 보관 파일(형식 1)
+    const file = path.join(tmp, 'easy-glass-backup-v010.txt');
+    fs.writeFileSync(file, JSON.stringify({ kind: 'easy-glass-backup', format: 1, exportedAt: '2026-12-20T00:00:00Z', nickname: '포도알', notes: [old('old-2', '가상 파일 기록', { acidity: 0, body: 2 })], meetings: [], hostMeetings: [] }));
+    await page.goto(base + '#/restore');
+    await page.locator('#restore-file').setInputFiles(file);
+    await page.locator('#restore-result').waitFor();
+    const n2 = (await allNotes(page)).find((x) => x.id === 'old-2');
+    assert.equal(n2.acidity, 0); assert.equal(n2.body, 4); assert.equal(n2.tannin, 2);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
   // ---------- 당근 앱(앱 안 브라우저) ----------
   await test('앱 안 브라우저 알아보기 규칙: 당근 후보·안드로이드 웹뷰·아이폰 웹뷰는 앱 안으로, 사파리·크롬·삼성 인터넷·홈 화면 아이콘은 아니다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage();
