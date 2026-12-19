@@ -1,0 +1,366 @@
+{
+  "_comment": "품종 카드(참고용, 입력을 제한하지 않음). 구조 값은 단계 번호(0부터, 낮음·중간·높음 등). [최소, 최대]로 범위를 적는다. tannin이 null이면 해당 없음.",
+  "varieties": [
+    {
+      "id": "chardonnay",
+      "name": "샤르도네",
+      "color": "white",
+      "aromas": [
+        "사과",
+        "레몬",
+        "복숭아",
+        "열대과일(따뜻한 곳)",
+        "버터·바닐라·토스트(나무통 숙성)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          1,
+          2
+        ],
+        "tannin": null,
+        "alcohol": [
+          1,
+          2
+        ],
+        "body": [
+          1,
+          2
+        ],
+        "finish": [
+          1,
+          2
+        ]
+      },
+      "regions": [
+        "프랑스 부르고뉴(샤블리 포함)",
+        "미국 캘리포니아",
+        "호주"
+      ],
+      "compare": [
+        "sauvignonblanc"
+      ],
+      "tip": "만드는 방법에 따라 맛이 크게 달라지는 '변신의 품종'이에요. 나무통을 쓰면 버터·바닐라 향이 나요."
+    },
+    {
+      "id": "sauvignonblanc",
+      "name": "소비뇽 블랑",
+      "color": "white",
+      "aromas": [
+        "풀",
+        "피망",
+        "자몽",
+        "레몬",
+        "열대과일"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": null,
+        "alcohol": [
+          1,
+          1
+        ],
+        "body": [
+          0,
+          1
+        ],
+        "finish": [
+          1,
+          1
+        ]
+      },
+      "regions": [
+        "프랑스 루아르(상세르)",
+        "뉴질랜드 말보로"
+      ],
+      "compare": [
+        "chardonnay",
+        "riesling"
+      ],
+      "tip": "갓 벤 풀 냄새와 상큼한 신맛이 특징이에요. 보통 나무통을 쓰지 않아요."
+    },
+    {
+      "id": "riesling",
+      "name": "리슬링",
+      "color": "white",
+      "aromas": [
+        "레몬·라임",
+        "사과",
+        "복숭아",
+        "흰 꽃",
+        "꿀(익은 것)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          2
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": null,
+        "alcohol": [
+          0,
+          1
+        ],
+        "body": [
+          0,
+          1
+        ],
+        "finish": [
+          1,
+          2
+        ]
+      },
+      "regions": [
+        "독일 모젤",
+        "프랑스 알자스",
+        "호주 클레어 밸리"
+      ],
+      "compare": [
+        "sauvignonblanc"
+      ],
+      "tip": "드라이부터 아주 단 것까지 다양해요. 산도가 높아 단맛이 있어도 상큼해요."
+    },
+    {
+      "id": "pinotnoir",
+      "name": "피노 누아",
+      "color": "red",
+      "aromas": [
+        "딸기",
+        "라즈베리",
+        "체리",
+        "버섯·낙엽(익은 것)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": [
+          0,
+          1
+        ],
+        "alcohol": [
+          1,
+          1
+        ],
+        "body": [
+          0,
+          1
+        ],
+        "finish": [
+          1,
+          2
+        ]
+      },
+      "regions": [
+        "프랑스 부르고뉴",
+        "뉴질랜드 센트럴 오타고",
+        "미국 오리건"
+      ],
+      "compare": [
+        "nebbiolo",
+        "cabernetsauvignon"
+      ],
+      "tip": "색이 옅고 떫은맛이 적어 부드러워요. 붉은 과일 향이 중심이에요."
+    },
+    {
+      "id": "cabernetsauvignon",
+      "name": "카베르네 소비뇽",
+      "color": "red",
+      "aromas": [
+        "블랙커런트",
+        "블랙베리",
+        "피망·민트",
+        "바닐라·삼나무(나무통 숙성)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": [
+          2,
+          2
+        ],
+        "alcohol": [
+          1,
+          2
+        ],
+        "body": [
+          2,
+          2
+        ],
+        "finish": [
+          2,
+          2
+        ]
+      },
+      "regions": [
+        "프랑스 보르도",
+        "미국 나파 밸리",
+        "칠레"
+      ],
+      "compare": [
+        "syrah",
+        "pinotnoir"
+      ],
+      "tip": "색이 진하고 떫은맛이 강해요. 검은 과일 향과 나무통 향이 잘 어울려요."
+    },
+    {
+      "id": "syrah",
+      "name": "시라(쉬라즈)",
+      "color": "red",
+      "aromas": [
+        "블랙베리",
+        "자두",
+        "후추",
+        "가죽(익은 것)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          1,
+          1
+        ],
+        "tannin": [
+          1,
+          2
+        ],
+        "alcohol": [
+          1,
+          2
+        ],
+        "body": [
+          2,
+          2
+        ],
+        "finish": [
+          1,
+          2
+        ]
+      },
+      "regions": [
+        "프랑스 북부 론",
+        "호주 바로사 밸리"
+      ],
+      "compare": [
+        "cabernetsauvignon"
+      ],
+      "tip": "검은 후추 향이 대표적이에요. 호주에서는 '쉬라즈'라고 부르고 더 진하고 달콤한 과일 맛이 나요."
+    },
+    {
+      "id": "sangiovese",
+      "name": "산지오베제",
+      "color": "red",
+      "aromas": [
+        "체리",
+        "자두",
+        "말린 허브",
+        "흙"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": [
+          1,
+          2
+        ],
+        "alcohol": [
+          1,
+          1
+        ],
+        "body": [
+          1,
+          1
+        ],
+        "finish": [
+          1,
+          2
+        ]
+      },
+      "regions": [
+        "이탈리아 토스카나(키안티, 브루넬로 디 몬탈치노)"
+      ],
+      "compare": [
+        "nebbiolo",
+        "pinotnoir"
+      ],
+      "tip": "신맛이 또렷해 토마토 요리와 잘 어울려요. 이탈리아에서 가장 많이 기르는 레드 품종이에요."
+    },
+    {
+      "id": "nebbiolo",
+      "name": "네비올로",
+      "color": "red",
+      "aromas": [
+        "체리",
+        "장미",
+        "말린 과일",
+        "가죽·흙(익은 것)"
+      ],
+      "structure": {
+        "sweetness": [
+          0,
+          0
+        ],
+        "acidity": [
+          2,
+          2
+        ],
+        "tannin": [
+          2,
+          2
+        ],
+        "alcohol": [
+          2,
+          2
+        ],
+        "body": [
+          1,
+          2
+        ],
+        "finish": [
+          2,
+          2
+        ]
+      },
+      "regions": [
+        "이탈리아 피에몬테(바롤로, 바르바레스코)"
+      ],
+      "compare": [
+        "pinotnoir",
+        "sangiovese"
+      ],
+      "tip": "색은 옅은데 떫은맛과 신맛이 아주 강해요. 색만 보고 가볍다고 생각하면 깜짝 놀라요."
+    }
+  ]
+}

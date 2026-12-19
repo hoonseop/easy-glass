@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#3d5a3a"/>
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <g transform="translate(64 30) scale(0.75)">
+      <g fill="none" stroke="#fff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M176 92h160c4 70-8 128-80 150-72-22-84-80-80-150z"/>
+        <path d="M256 242v136M192 410h128"/>
+      </g>
+      <path d="M182 150h148c-6 46-28 70-74 84-46-14-68-38-74-84z" fill="#f2cf6b"/>
+    </g>
+    <text x="256" y="462" text-anchor="middle" font-family="'Apple SD Gothic Neo','Noto Sans KR','WenQuanYi Zen Hei',sans-serif" font-size="92" font-weight="700" fill="#fff">한 잔</text>
+  </g>
+</svg>

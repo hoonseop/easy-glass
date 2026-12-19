@@ -1,0 +1,262 @@
+{
+  "_comment": "아로마 칩 목록(tasting-note v0.2.3 그대로, 1·2·3차 분류). id는 한 번 정하면 바꾸지 않는다(기록이 id로 저장됨). 이름(label)과 묶음은 바꿔도 된다. help가 있는 칩은 '이게 뭐예요?'로 설명을 보여 준다.",
+  "levels": [
+    {
+      "id": "primary",
+      "label": "1차 향",
+      "hint": "포도에서 오는 향",
+      "groups": [
+        {
+          "id": "fruit",
+          "label": "과일",
+          "chips": [
+            {
+              "id": "apple",
+              "label": "사과"
+            },
+            {
+              "id": "pear",
+              "label": "배"
+            },
+            {
+              "id": "lemon",
+              "label": "레몬"
+            },
+            {
+              "id": "lime",
+              "label": "라임"
+            },
+            {
+              "id": "grapefruit",
+              "label": "자몽"
+            },
+            {
+              "id": "peach",
+              "label": "복숭아"
+            },
+            {
+              "id": "apricot",
+              "label": "살구"
+            },
+            {
+              "id": "tropical",
+              "label": "열대과일"
+            },
+            {
+              "id": "strawberry",
+              "label": "딸기"
+            },
+            {
+              "id": "raspberry",
+              "label": "라즈베리"
+            },
+            {
+              "id": "cherry",
+              "label": "체리"
+            },
+            {
+              "id": "plum",
+              "label": "자두"
+            },
+            {
+              "id": "blackberry",
+              "label": "블랙베리"
+            },
+            {
+              "id": "blackcurrant",
+              "label": "블랙커런트(카시스)"
+            },
+            {
+              "id": "driedfruit",
+              "label": "말린 과일"
+            }
+          ]
+        },
+        {
+          "id": "flower",
+          "label": "꽃",
+          "chips": [
+            {
+              "id": "whiteflower",
+              "label": "흰 꽃"
+            },
+            {
+              "id": "rose",
+              "label": "장미"
+            },
+            {
+              "id": "violet",
+              "label": "제비꽃"
+            }
+          ]
+        },
+        {
+          "id": "herb",
+          "label": "허브·향신료",
+          "chips": [
+            {
+              "id": "grass",
+              "label": "풀"
+            },
+            {
+              "id": "bellpepper",
+              "label": "피망"
+            },
+            {
+              "id": "mint",
+              "label": "민트·유칼립투스"
+            },
+            {
+              "id": "driedherb",
+              "label": "말린 허브"
+            },
+            {
+              "id": "pepper",
+              "label": "후추"
+            },
+            {
+              "id": "licorice",
+              "label": "감초"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "secondary",
+      "label": "2차 향",
+      "hint": "만드는 과정에서 생기는 향",
+      "groups": [
+        {
+          "id": "oak",
+          "label": "오크·바닐라·토스트",
+          "chips": [
+            {
+              "id": "vanilla",
+              "label": "바닐라"
+            },
+            {
+              "id": "toast",
+              "label": "토스트"
+            },
+            {
+              "id": "smoke",
+              "label": "연기"
+            },
+            {
+              "id": "clove",
+              "label": "정향·계피"
+            },
+            {
+              "id": "coconut",
+              "label": "코코넛"
+            },
+            {
+              "id": "cedar",
+              "label": "삼나무"
+            },
+            {
+              "id": "coffee",
+              "label": "커피·초콜릿"
+            }
+          ]
+        },
+        {
+          "id": "butter",
+          "label": "버터",
+          "chips": [
+            {
+              "id": "butter",
+              "label": "버터"
+            },
+            {
+              "id": "cream",
+              "label": "크림"
+            }
+          ]
+        },
+        {
+          "id": "yeast",
+          "label": "빵·효모",
+          "chips": [
+            {
+              "id": "bread",
+              "label": "빵"
+            },
+            {
+              "id": "biscuit",
+              "label": "비스킷"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tertiary",
+      "label": "3차 향",
+      "hint": "오래 익히면서 생기는 향",
+      "groups": [
+        {
+          "id": "earth",
+          "label": "흙·버섯",
+          "chips": [
+            {
+              "id": "wetearth",
+              "label": "젖은 흙"
+            },
+            {
+              "id": "forestfloor",
+              "label": "낙엽"
+            },
+            {
+              "id": "mushroom",
+              "label": "버섯"
+            }
+          ]
+        },
+        {
+          "id": "leather",
+          "label": "가죽·담배",
+          "chips": [
+            {
+              "id": "leather",
+              "label": "가죽"
+            },
+            {
+              "id": "tobacco",
+              "label": "담배"
+            },
+            {
+              "id": "tar",
+              "label": "타르",
+              "help": "네비올로에서 나는 아스팔트나 감초 같은 진하고 어두운 향이에요."
+            }
+          ]
+        },
+        {
+          "id": "nut",
+          "label": "견과·꿀",
+          "chips": [
+            {
+              "id": "almond",
+              "label": "아몬드"
+            },
+            {
+              "id": "walnut",
+              "label": "호두"
+            },
+            {
+              "id": "honey",
+              "label": "꿀"
+            },
+            {
+              "id": "petrol",
+              "label": "휘발유",
+              "help": "오래 숙성한 리슬링에서 나는 기름 같은 향이에요. 결점이 아니라 특징이에요."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
