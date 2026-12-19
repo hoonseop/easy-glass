@@ -67,11 +67,20 @@ async function route() {
   location.replace('#/');
 }
 
+// 화면 이동은 하나씩 차례로 처리한다. 앞 화면이 데이터를 읽는 동안 다른 화면으로 옮기면,
+// 늦게 끝난 앞 화면이 새 화면을 덮어쓰는 일이 생기기 때문이다.
+// (사용자 답을 기다리는 화면이 뒤를 막지 않도록 한 화면당 최대 2초만 기다린다)
+let routing = Promise.resolve();
+function queueRoute() {
+  routing = routing.then(() => Promise.race([route(), new Promise((r) => setTimeout(r, 2000))])).catch(() => {});
+  return routing;
+}
+
 async function start() {
   await loadSettings();
   document.documentElement.dataset.standalone = String(isStandalone());
-  window.addEventListener('hashchange', route);
-  await route();
+  window.addEventListener('hashchange', queueRoute);
+  await queueRoute();
   registerWorker();
   requestPersist();
 }

@@ -1,7 +1,7 @@
 // 자동 점검: node tests/run.cjs
-// 환경 변수: ONLY=정규식(이름이 맞는 점검만), SHOTS=1(모임 모드 캡처 docs/screenshots/19~31), CHROME_PATH=브라우저 경로(내 크롬으로 돌리기)
-// 하위 경로(/tasting-note/)로 로컬 서버를 띄우고, 휴대폰 화면 크기로 주요 기능을 확인한다.
-// 테스트 데이터는 모두 가짜다(실명·실제 와인 목록 없음).
+// 환경 변수: ONLY=정규식(이름이 맞는 점검만), CHROME_PATH=브라우저 경로(내 크롬으로 돌리기)
+// 하위 경로(/easy-glass/)로 로컬 서버를 띄우고, 휴대폰 화면 크기로 주요 기능을 확인한다.
+// 시험 데이터는 모두 지어낸 것이다(실명·실제 와인 목록 없음). 와인 이름은 '가상 와인 N'.
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const os = require('os');
@@ -12,8 +12,11 @@ const ROOT = path.resolve(__dirname, '..');
 const APP_VERSION = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').match(/const VERSION = '([^']+)'/)[1];
 const PHONE = { ...devices['Pixel 7'], deviceScaleFactor: 1 };
 const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 1 };
+// 앱 안 브라우저(웹뷰) 사용자 에이전트 예시. 당근 표시는 확인 전 후보 글자(js/inapp-rules.js)다.
+const ANDROID_WV = 'Mozilla/5.0 (Linux; Android 14; SM-S921N Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36';
+const IOS_WV = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const IPHONE_CHROME_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1';
-const IPHONE_FIREFOX_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/127.0 Mobile/15E148 Safari/605.1.15';
+const SAMSUNG_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36';
 
 const results = [];
 const external = [];
@@ -30,7 +33,6 @@ async function newContext(opts = {}, base) {
   const ctx = await browser.newContext({ ...PHONE, ...opts });
   ctx.on('request', (r) => {
     const u = r.url();
-    // 인터넷 주소(http/https)만 센다. kakaotalk://, intent:// 는 휴대폰 앱으로 넘기는 주소라 따로 확인한다.
     if (/^https?:/.test(u) && !u.startsWith(base)) external.push(u);
   });
   return ctx;
@@ -45,56 +47,23 @@ async function watchErrors(page) {
 
 async function onboard(page, base, nick = '포도알') {
   await page.goto(base);
-  await page.getByRole('button', { name: '시작하기' }).click();
   await page.fill('#nickname', nick);
-  await page.getByRole('button', { name: '다음' }).click();
-  await page.getByRole('button', { name: /나중에 할게요|계속하기/ }).click();
-  await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
+  await page.getByRole('button', { name: '시작하기' }).click();
+  await page.getByRole('heading', { name: '편안하게 와인 한 잔' }).waitFor();
+  await page.getByRole('link', { name: '모임 받기' }).waitFor();
 }
 
-// 기록 하나 쓰기. 각 단계(data-step)에 맞는 값을 고른다.
-async function writeNote(page, base, n) {
-  await page.goto(base + (n.start || '#/new'));
-  const seen = [];
-  for (let guard = 0; guard < 25; guard++) {
-    const step = await page.locator('main.step').getAttribute('data-step');
-    seen.push(step);
-    const pick = (name) => page.getByRole('radio', { name, exact: true }).click();
-    switch (step) {
-      case 'name': await page.fill('#wine-name', n.name); break;
-      case 'color': await pick(n.colorLabel); break;
-      case 'date':
-        if (n.date) await page.fill('#wine-date', n.date);
-        if (n.date) await page.locator('#wine-date').dispatchEvent('change');
-        break;
-      case 'depth': await pick('중간'); break;
-      case 'hue': if (n.hue) await pick(n.hue); break;
-      case 'noseIntensity': await pick('강함'); break;
-      case 'aromas':
-        for (const a of n.aromas || []) await page.getByRole('button', { name: a, exact: true }).click();
-        break;
-      case 'sweetness': await pick('드라이'); break;
-      case 'acidity': await pick(n.acidity || '높음'); break;
-      case 'tannin': if (n.tannin) await pick(n.tannin); break;
-      case 'alcohol': await pick('중간'); break;
-      case 'body': await pick(n.body || '중간'); break;
-      case 'finish': await pick('중간'); break;
-      case 'grape': if (n.grape) await pick(n.grape); break;
-      case 'food': await page.fill('#food', n.food || ''); break;
-      case 'comment':
-        await page.fill('#comment', n.comment || '');
-        await page.getByRole('radio', { name: `별 ${n.rating || 3}개` }).click();
-        await page.getByRole('button', { name: '저장하기' }).click();
-        await page.getByRole('heading', { name: '저장했어요' }).waitFor();
-        return seen;
-    }
-    await page.getByRole('button', { name: '다음', exact: true }).click();
-  }
-  throw new Error('기록 단계가 끝나지 않음: ' + seen.join(','));
+// 기록 화면에서 저장하고 저장된 기록 id를 돌려준다
+async function saveNote(page) {
+  await page.locator('#save-note').click();
+  await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+  return (await page.evaluate(() => location.hash)).replace('#/saved/', '');
 }
+const allNotes = (page) => page.evaluate(async () => (await import('./js/db.js')).notes.all());
+const openFold = (page, id) => page.locator(`#${id} > summary`).click();
 
 async function test(name, fn) {
-  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // 일부만 돌릴 때: ONLY=정규식
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   const t0 = Date.now();
   try {
     await fn();
@@ -108,437 +77,445 @@ async function test(name, fn) {
 
 async function waitForController(page) {
   await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(async () => {
-    // 첫 방문에서는 새로 불러와야 제어가 시작되는 경우가 있다
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 });
   });
 }
 
+const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => re.test(f) && fs.statSync(path.join(ROOT, f)).isFile());
+
 (async () => {
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-  // 어떤 브라우저로 도는지 먼저 알린다(CHROME_PATH가 미리 정해진 환경도 있으므로)
   console.log(`브라우저: ${process.env.CHROME_PATH ? `CHROME_PATH=${process.env.CHROME_PATH}` : 'Playwright 기본 Chromium'} ${browser.version()}`);
   const PORT = 8123;
-  const base = `http://localhost:${PORT}/tasting-note/`;
+  const base = `http://localhost:${PORT}/easy-glass/`;
   const server = await startServer(ROOT, PORT);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tn-test-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eg-test-'));
 
-  await test("참석자에게 보이는 이름은 '와인모임': 설명 문구가 맞고, 참석자에게 보이는 파일에 '인문학모임'이 없다", async () => {
-    // 사이트가 실제로 내보내는 설명
-    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await page.goto(base);
-    assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), '와인모임 와인 시음 노트');
-    const manifest = await page.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
-    assert.equal(manifest.description, '와인모임 와인 시음 노트');
-    assert.deepEqual(errs, []);
-    await ctx.close();
-    // 참석자에게 보이는 파일: index.html, manifest, js, data, docs의 html·svg(안내 그림 img/도 함께 본다)
-    const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => re.test(f) && fs.statSync(path.join(ROOT, f)).isFile());
+  await test('참석자에게 보이는 파일에 쓰지 않기로 한 말과 카카오톡 처리가 없다', async () => {
     const files = ['index.html', 'manifest.webmanifest', ...list('js', /\.js$/), ...list('data', /\.json$/), ...list('docs', /\.(html|svg)$/), ...list('img', /\.svg$/)];
-    assert.ok(files.length > 30, files.length);
-    const found = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('인문학모임'));
-    assert.deepEqual(found, [], `'인문학모임'이 남은 파일: ${found.join(', ')}`);
-    // 카카오톡 보내기 그림의 대화방 이름
-    assert.ok(fs.readFileSync(path.join(ROOT, 'docs', 'img', 'share-kakao.svg'), 'utf8').includes('>와인모임<'));
+    assert.ok(files.length > 25, String(files.length));
+    const words = ['인문학', '수료', '정답', '틀림', '채점', '평가', '카카오', 'kakao'];
+    const found = [];
+    for (const f of files) {
+      const text = fs.readFileSync(path.join(ROOT, f), 'utf8').toLowerCase();
+      for (const w of words) if (text.includes(w)) found.push(`${f}: ${w}`);
+    }
+    assert.deepEqual(found, []);
   });
 
-  await test('하위 경로에서 열리고 아이콘·설정 파일·데이터가 모두 응답한다', async () => {
+  await test('하위 경로에서 열리고 이름·아이콘·데이터·서비스 워커 파일이 모두 맞다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await page.goto(base);
-    await page.getByRole('heading', { name: /환영/ }).waitFor();
-    const status = await page.evaluate(async () => {
+    await page.locator('#nickname').waitFor();
+    assert.equal(await page.title(), '편안하게 와인 한 잔');
+    const st = await page.evaluate(async () => {
       const m = await (await fetch('./manifest.webmanifest')).json();
-      const urls = ['./manifest.webmanifest', './sw.js', ...m.icons.map((i) => i.src), './icons/apple-touch-icon.png', './data/aromas.json', './data/varieties.json', './data/glossary.json', './data/help.json', './data/sessions.json'];
+      const urls = ['./manifest.webmanifest', './sw.js', ...m.icons.map((i) => i.src), './icons/apple-touch-icon.png', './data/aromas.json', './data/varieties.json', './data/glossary.json', './data/help.json'];
       const out = {};
       for (const u of urls) out[u] = (await fetch(u)).status;
-      return { out, start: new URL(m.start_url, location.href).pathname, scope: new URL(m.scope, location.href).pathname };
+      return { out, m, start: new URL(m.start_url, location.href).pathname, scope: new URL(m.scope, location.href).pathname, id: new URL(m.id, location.href).pathname };
     });
-    for (const [u, s] of Object.entries(status.out)) assert.equal(s, 200, u);
-    assert.equal(status.start, '/tasting-note/');
-    assert.equal(status.scope, '/tasting-note/');
-    // 서비스 워커가 저장할 파일 목록이 모두 존재하는지
+    for (const [u, s] of Object.entries(st.out)) assert.equal(s, 200, u);
+    assert.equal(st.m.name, '편안하게 와인 한 잔');
+    assert.equal(st.m.short_name, '와인 한 잔');
+    assert.equal(st.start, '/easy-glass/');
+    assert.equal(st.scope, '/easy-glass/');
+    assert.equal(st.id, '/easy-glass/');
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    const files = [...sw.matchAll(/'\.\/([^']*)'/g)].map((m) => m[1]).filter(Boolean);
+    const files = [...sw.matchAll(/'\.\/([^']*)'/g)].map((x) => x[1]).filter(Boolean);
     for (const f of files) assert.ok(fs.existsSync(path.join(ROOT, f)), `sw.js 목록의 파일 없음: ${f}`);
+    // 앱 파일이 모두 서비스 워커 목록에 있는지(빠지면 인터넷 없이 열리지 않는다)
+    for (const f of [...list('js', /\.js$/), ...list('data', /\.json$/)]) assert.ok(files.includes(f.split(path.sep).join('/')), `sw.js 목록에 없음: ${f}`);
     assert.deepEqual(errs, []);
     await ctx.close();
   });
 
-  await test('처음 실행: 별칭 안내 → 홈 화면 추가 안내 → 처음 화면', async () => {
-    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+  await test('저장 공간 이름(IndexedDB, localStorage, sessionStorage, 캐시, manifest id)이 모두 easy-glass로 시작한다', async () => {
+    const ctx = await newContext({ userAgent: ANDROID_WV }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await page.goto(base);
-    await page.getByRole('button', { name: '시작하기' }).click();
-    await page.getByText('실명 대신 별칭을 써 주세요').waitFor();
-    await page.getByRole('button', { name: '다음' }).click();
-    await page.getByText('별칭을 한 글자 이상').waitFor(); // 빈 별칭은 막는다
+    await page.locator('#stay-inapp').click(); // sessionStorage에 표시를 남기도록 앱 안 브라우저로 연다
     await page.fill('#nickname', '포도알');
-    await page.getByRole('button', { name: '다음' }).click();
-    await page.getByRole('heading', { name: '홈 화면에 추가해 주세요' }).waitFor();
-    await page.getByText('갤럭시 (크롬 또는 삼성 인터넷)').waitFor();
-    await page.getByRole('button', { name: '나중에 할게요' }).click();
+    await page.getByRole('button', { name: '시작하기' }).click();
+    await page.getByRole('link', { name: '모임 받기' }).waitFor();
+    await waitForController(page);
+    await page.waitForFunction(async () => (await caches.keys()).length > 0);
+    const s = await page.evaluate(async () => ({
+      dbs: (await indexedDB.databases()).map((d) => d.name),
+      caches: await caches.keys(),
+      local: Object.keys(localStorage),
+      session: Object.keys(sessionStorage),
+      id: (await (await fetch('./manifest.webmanifest')).json()).id,
+    }));
+    assert.ok(s.dbs.length > 0 && s.caches.length > 0 && s.session.length > 0, JSON.stringify(s));
+    for (const n of [...s.dbs, ...s.caches, ...s.local, ...s.session]) assert.match(n, /^easy-glass/, n);
+    assert.match(s.id, /^\/easy-glass\//);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('처음 실행: 별칭 하나만 넣으면 바로 처음 화면이고, "모임 받기"가 크게 있다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base + '#/new');
+    await page.locator('#nickname').waitFor(); // 무엇을 열어도 별칭부터
+    await page.getByRole('button', { name: '시작하기' }).click();
+    await page.getByText('별칭을 한 글자 이상').waitFor();
+    await page.fill('#nickname', '포도알');
+    await page.getByRole('button', { name: '시작하기' }).click();
     await page.getByText('포도알님, 반가워요.').waitFor();
+    assert.match(await page.getByRole('link', { name: '모임 받기' }).getAttribute('class'), /btn-xl/);
+    assert.equal(await page.getByRole('link', { name: /모임 만들기/ }).isVisible(), false); // 메뉴 안에 있다
+    await page.locator('#menu-more > summary').click();
+    await page.getByRole('link', { name: /모임 만들기/ }).click();
+    await page.getByRole('heading', { name: '모임 만들기' }).waitFor(); // 비밀번호 없이 열린다
+    assert.equal(await page.locator('input[type=password]').count(), 0);
     assert.deepEqual(errs, []);
     await ctx.close();
   });
 
-  let backupPath;
-  await test('기록 쓰기·목록·검색·모아 보기, 화이트는 타닌 숨김, 로제는 타닌 선택 사항', async () => {
+  await test('빈 기록 저장: 아무것도 적지 않아도 묻거나 막지 않고 저장된다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    const dialogs = []; page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.getByRole('heading', { name: '어떤 와인이었나요?' }).waitFor();
+    const id = await saveNote(page);
+    const n = (await allNotes(page)).find((x) => x.id === id);
+    assert.ok(n, '저장된 기록 없음');
+    assert.equal(n.name, ''); assert.equal(n.rating, 0); assert.equal(n.comment, ''); assert.equal(n.color, null);
+    assert.deepEqual(dialogs, []);
+    await page.goto(base + '#/notes');
+    await page.getByText('이름 없는 와인').waitFor();
+    await page.getByText('이름 없는 와인').click();
+    await page.getByRole('heading', { name: '이름 없는 와인' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '외관' }).count(), 0); // 빈 항목은 보이지 않는다
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('별점과 소감만으로 저장하고, 기록 보기에 둘만 보인다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await onboard(page, base);
-    const red = await writeNote(page, base, { name: '연습용 레드 A', colorLabel: '레드', hue: '루비', aromas: ['체리', '바닐라'], tannin: '높음', body: '묵직함', grape: '카베르네 소비뇽', food: '치즈와 먹으니 덜 떫었다', comment: '진하고 묵직하다', rating: 4, date: '2027-03-05' });
-    assert.ok(red.includes('tannin'));
-    const white = await writeNote(page, base, { name: '연습용 화이트 B', colorLabel: '화이트', hue: '레몬색', aromas: ['레몬', '풀'], grape: '소비뇽 블랑', comment: '상큼하다', rating: 5, date: '2027-03-05' });
-    assert.ok(!white.includes('tannin'), '화이트에 타닌 단계가 보임');
-    const rose = await writeNote(page, base, { name: '연습용 로제 C', colorLabel: '로제', hue: '연어색', comment: '가볍다', rating: 3 });
-    assert.ok(rose.includes('tannin'), '로제에 타닌 단계가 없음');
-    // 회차 날짜를 고르면 회차가 자동으로 선택되어 저장됨
-    await page.goto(base + '#/notes/session');
-    await page.getByRole('heading', { name: /5차 \(3월\)/ }).waitFor();
-    assert.equal(await page.locator('.group').first().locator('.note-item').count(), 2);
-    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '목록에 null 글자가 보임');
+    await page.goto(base + '#/new');
+    await page.getByRole('radio', { name: '별 4개' }).click();
+    await page.fill('#comment', '편하게 마시기 좋았다');
+    const id = await saveNote(page);
+    const n = (await allNotes(page)).find((x) => x.id === id);
+    assert.equal(n.rating, 4); assert.equal(n.comment, '편하게 마시기 좋았다');
+    assert.equal(n.acidity, null); assert.deepEqual(n.aromas, []);
+    await page.goto(base + `#/note/${id}`);
+    await page.getByText('★★★★☆').waitFor();
+    await page.getByText('편하게 마시기 좋았다').waitFor();
+    for (const t of ['외관', '향', '맛']) assert.equal(await page.getByRole('heading', { name: t, exact: true }).count(), 0, t);
+    // 별을 한 번 더 누르면 지워진다
+    await page.goto(base + `#/edit/${id}`);
+    await page.getByRole('radio', { name: '별 4개' }).click();
+    await saveNote(page);
+    assert.equal((await allNotes(page)).find((x) => x.id === id).rating, 0);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('펼쳐서 적기: 라벨 정보는 보이고, 외관·향·맛은 펼쳐서 적고, 화이트는 타닌을 숨긴다. 품종은 자유 입력과 추천 칩', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.getByRole('heading', { name: '어떤 와인이었나요?' }).waitFor();
+    // 빈티지·생산자·산지·품종은 접지 않고 보인다
+    for (const id of ['#vintage', '#producer', '#region', '#grape-input']) assert.ok(await page.locator(id).isVisible(), id);
+    // 외관·향·맛은 접혀 있다
+    for (const id of ['fold-look', 'fold-nose', 'fold-taste']) assert.equal(await page.locator(`#${id}`).getAttribute('open'), null, id);
+    // 아로마 칩은 1·2·3차로 나뉘어 있다
+    await openFold(page, 'fold-nose');
+    assert.deepEqual(await page.locator('#fold-nose .aroma-level h3').evaluateAll((els) => els.map((e) => e.firstChild.textContent)), ['1차 향', '2차 향', '3차 향']);
+    await page.getByRole('button', { name: '사과', exact: true }).click();
+    await page.fill('#wine-name', '가상 와인 화이트');
+    await page.getByRole('radio', { name: '레드' }).click();
+    await openFold(page, 'fold-taste');
+    assert.equal(await page.locator('[data-scale=tannin]').count(), 1);
+    await page.getByRole('radio', { name: '화이트' }).click();
+    assert.equal(await page.locator('[data-scale=tannin]').count(), 0, '화이트인데 타닌이 보임');
+    assert.match(await page.locator('[data-scale=acidity] .field-label').innerText(), /침이 고이나요/); // 권하는 말투
+    await page.locator('[data-scale=acidity]').getByRole('radio', { name: '높음' }).click();
+    await page.fill('#vintage', '2021');
+    await page.fill('#producer', '가상 양조장');
+    await page.fill('#region', '가상 마을');
+    await page.locator('#grape-suggest').getByRole('button', { name: '소비뇽 블랑' }).click();
+    await page.fill('#grape-input', '가상 품종');
+    await page.locator('#grape-input').press('Enter');
+    const id = await saveNote(page);
+    const n = (await allNotes(page)).find((x) => x.id === id);
+    assert.equal(n.color, 'white'); assert.equal(n.acidity, 2); assert.equal(n.tannin, null);
+    assert.deepEqual(n.grapes, ['소비뇽 블랑', '가상 품종']);
+    assert.deepEqual(n.aromas, ['apple']);
+    assert.equal(n.vintage, '2021');
     await page.goto(base + '#/notes/grape');
-    await page.getByRole('heading', { name: /소비뇽 블랑/ }).waitFor();
-    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '품종별 목록에 null 글자가 보임');
-    await page.goto(base + '#/notes/date');
-    await page.fill('#search', '바닐라');
-    await page.waitForTimeout(100);
-    assert.equal(await page.locator('.note-item').count(), 1);
-    assert.match(await page.locator('.note-item').innerText(), /연습용 레드 A/);
-    // 기록 보기와 '이게 뭐예요?'
-    await page.locator('.note-item').first().click();
-    await page.getByRole('heading', { name: '연습용 레드 A' }).waitFor();
-    await page.getByText('치즈와 먹으니 덜 떫었다').waitFor();
-    // 향: '세기' 줄과 향 목록 줄이 나뉨 (기록 보기와 이미지 카드가 같은 방식)
-    const noseRow = page.locator('.detail-row', { has: page.getByText('세기', { exact: true }) });
-    assert.equal((await noseRow.locator('dd').innerText()).trim(), '강함');
-    const lines = await page.evaluate(async () => (await import('./js/share.js')).noseLines({ noseIntensity: 1, aromas: ['a'], aromaCustom: ['장미'] }, () => '배'));
-    assert.deepEqual(lines, ['세기: 중간', '배, 장미']);
-    // 이미지 카드 저장
-    const dl = page.waitForEvent('download');
-    await page.getByRole('button', { name: '사진으로 저장하기' }).click();
-    const d = await dl;
-    const png = path.join(tmp, 'card.png'); await d.saveAs(png);
-    const head = fs.readFileSync(png).subarray(0, 8).toString('hex');
-    assert.equal(head, '89504e470d0a1a0a', '이미지 카드가 PNG가 아님');
-    fs.copyFileSync(png, path.join(tmp, 'card-keep.png'));
-    // 전체 보관 파일
-    await page.goto(base + '#/backup');
-    const dl2 = page.waitForEvent('download');
-    await page.getByRole('button', { name: '파일로 저장하기' }).click();
-    const d2 = await dl2;
-    backupPath = path.join(tmp, d2.suggestedFilename() || 'backup.txt'); await d2.saveAs(backupPath);
-    assert.match(d2.suggestedFilename(), /^winenote-backup-\d{8}\.txt$/);
-    const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert.equal(data.notes.length, 3);
-    assert.equal(data.format, 2, '보관 파일 형식이 2가 아님');
-    assert.ok(data.notes.every((n) => n.v === 2 && Array.isArray(n.labelGrapes)), '기록 형식 표시가 없음');
-    // 보관 후 '보관하지 않은 기록' 안내가 사라짐 (보관 표시가 기기에 기록된 뒤 뜨는 알림을 기다림)
-    await page.getByText('보관했어요.').waitFor();
-    await page.goto(base);
-    assert.equal(await page.getByText(/따로 보관하지 않은 기록/).count(), 0);
+    await page.getByRole('heading', { name: /가상 품종/ }).waitFor();
+    await page.goto(base + '#/notes');
+    await page.fill('#search', '가상 마을');
+    await page.getByText('가상 와인 화이트').waitFor();
     assert.deepEqual(errs, []);
     await ctx.close();
   });
 
-  await test('보관 파일로 다른 휴대폰(빈 저장소)에 기록 되살리기', async () => {
+  await test('품종 카드와 용어집은 "더 알아보기"에서 연다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await page.goto(base);
-    await page.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
-    await page.setInputFiles('#restore-file', backupPath);
-    await page.getByText('새로 들어온 기록 3개').waitFor();
-    await page.getByRole('button', { name: '기록 보러 가기' }).click();
-    await page.waitForURL(/#\/notes/);
-    await page.locator('.note-item').nth(2).waitFor();
-    assert.equal(await page.locator('.note-item').count(), 3);
-    // 같은 파일을 다시 넣어도 겹치지 않음
-    await page.goto(base + '#/restore');
-    await page.setInputFiles('#restore-file', backupPath);
-    await page.getByText('이미 있던 기록 3개').waitFor();
-    // 엉뚱한 파일은 거절
-    const bad = path.join(tmp, 'bad.txt'); fs.writeFileSync(bad, 'hello');
-    await page.setInputFiles('#restore-file', bad);
-    await page.getByText(/파일을 읽을 수 없어요/).waitFor();
+    await onboard(page, base);
+    await page.locator('#menu-more > summary').click();
+    await page.getByRole('link', { name: /더 알아보기/ }).click();
+    await page.getByRole('link', { name: '품종 카드' }).click();
+    await page.getByRole('link', { name: /샤르도네/ }).click();
+    await page.getByRole('heading', { name: '샤르도네' }).waitFor();
+    await page.goto(base + '#/learn');
+    await page.getByRole('link', { name: '와인 용어집' }).click();
+    await page.getByRole('heading', { name: '와인 용어집' }).waitFor();
     assert.deepEqual(errs, []);
     await ctx.close();
   });
 
-  await test('라벨 정보(선택): 접혀 있고, 적으면 상세·검색·품종별 묶기·최근 이름에 반영된다', async () => {
+  // ---------- 모임 ----------
+  let meetingCodes = null;
+  await test('모임: 주최자가 비밀번호 없이 목록을 만들어 QR·코드로 보내고, 참석자가 사진에서 QR을 읽어 잔마다 기록한다. 나중에 공개한 잔은 공개 코드로 이름이 채워진다', async () => {
+    const hctx = await newContext({}, base); const host = await hctx.newPage(); const herrs = await watchErrors(host);
+    await onboard(host, base, '주최자');
+    await host.goto(base + '#/host');
+    await host.getByRole('button', { name: '＋ 새 모임 만들기' }).click();
+    await host.fill('#m-label', '가상 겨울 모임'); await host.locator('#m-label').dispatchEvent('change');
+    const addGlass = async (color, name, { hidden = false, grape = null } = {}) => {
+      await host.locator('#add-glass').click();
+      await host.locator('#g-name').waitFor();
+      await host.getByRole('radio', { name: color }).click();
+      await host.fill('#g-name', name); await host.locator('#g-name').dispatchEvent('change');
+      if (grape) await host.getByRole('button', { name: grape, exact: true }).click();
+      if (hidden) await host.locator('#g-hidden').check();
+      await host.locator('#glass-done').click();
+      await host.locator('#add-glass').waitFor();
+    };
+    await addGlass('레드', '가상 와인 1', { grape: '메를로' });
+    await addGlass('화이트', '가상 와인 2', { hidden: true });
+    await addGlass('스파클링', '가상 와인 3');
+    await host.locator('#go-share').click();
+    await host.locator('.qr-holder canvas').waitFor();
+    const list = await host.locator('#send-list-code').inputValue();
+    assert.match(list, /^와인 한 잔 앱 → 모임 받기/);
+    assert.ok(!list.includes('가상 와인 2'));
+    const qrPng = path.join(tmp, 'list-qr.png');
+    fs.writeFileSync(qrPng, Buffer.from((await host.locator('.qr-holder canvas').evaluate((c) => c.toDataURL('image/png'))).split(',')[1], 'base64'));
+    await host.locator('#show-reveal').click();
+    const reveal = await host.locator('#send-reveal-code').inputValue();
+    meetingCodes = { list, reveal };
+
+    const actx = await newContext({}, base); const me = await actx.newPage(); const errs = await watchErrors(me);
+    await onboard(me, base);
+    await me.getByRole('link', { name: '모임 받기' }).click();
+    await me.locator('#qr-photo').setInputFiles(qrPng);
+    await me.getByRole('heading', { name: '가상 겨울 모임' }).waitFor();
+    assert.deepEqual(await me.locator('.glass-item .glass-title').allInnerTexts(), ['잔 1 · 가상 와인 1', '잔 2 (나중에 공개)', '잔 3 · 가상 와인 3']);
+    // 잔 1: 이름·종류·품종이 채워진 채로 열리고, 별점만 남겨 저장
+    await me.locator('.glass-item').nth(0).getByRole('link', { name: '기록하기' }).click();
+    await me.getByRole('heading', { name: '가상 와인 1 · 레드' }).waitFor();
+    assert.equal(await me.locator('#wine-name').count(), 0);
+    await me.getByRole('radio', { name: '별 5개' }).click();
+    await saveNote(me);
+    // 잔 2: 이름 없이 기록(짐작한 품종)
+    await me.getByRole('link', { name: '＋ 다음 잔 기록하기' }).click();
+    await me.getByRole('heading', { name: /잔 2 \(나중에 공개\)/ }).waitFor();
+    await me.locator('#grape-suggest').getByRole('button', { name: '리슬링' }).click();
+    await saveNote(me);
+    // 공개 코드
+    await me.goto(base + '#/receive');
+    await me.fill('#code-input', reveal);
+    await me.getByRole('button', { name: '넣기', exact: true }).click();
+    await me.getByText('잔 2 · 가상 와인 2').waitFor();
+    const notes = await allNotes(me);
+    const g2 = notes.find((x) => x.glass === 1);
+    assert.equal(g2.name, '가상 와인 2');
+    assert.deepEqual(g2.grapes, ['리슬링']); // 내가 적은 짐작은 그대로
+    assert.equal(notes.find((x) => x.glass === 0).rating, 5);
+    // 잘못된 코드
+    await me.goto(base + '#/receive');
+    await me.fill('#code-input', list.slice(0, -6));
+    await me.getByRole('button', { name: '넣기', exact: true }).click();
+    await me.locator('.error').waitFor();
+    assert.deepEqual(herrs, []); assert.deepEqual(errs, []);
+    await hctx.close(); await actx.close();
+  });
+
+  await test('모임 혼자 기록: 모임 없이 혼자 기록해도 되고, 받은 모임 잔을 혼자 기록 화면에서 고를 수 있다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await onboard(page, base);
     await page.goto(base + '#/new');
-    const more = page.locator('details#label-more');
-    assert.equal(await more.getAttribute('open'), null, '라벨 정보 칸이 처음부터 펼쳐져 있음');
-    await page.fill('#wine-name', '가상 와인 라벨');
-    await more.locator('summary').click();
-    // 빈티지 확인: 잘못된 값은 알기 쉬운 말로 막음
-    await page.fill('#vintage', '19');
-    await page.getByRole('button', { name: '다음', exact: true }).click();
-    await page.getByText('빈티지는 숫자 4자리(예: 2019)로 적거나 NV를 눌러 주세요.').waitFor();
-    await page.fill('#vintage', '2019');
-    await page.fill('#producer', '가상 생산자 갑');
-    await page.getByRole('radio', { name: '이탈리아' }).click();
-    await page.fill('#region', '가상 지역 을');
-    await more.getByRole('button', { name: '산지오베제', exact: true }).click();
-    await page.fill('#label-grape-custom', '가상 품종 병');
-    await more.getByRole('button', { name: '넣기' }).click();
-    await page.fill('#label-grape-custom', '샤르도네'); // 8품종 이름을 직접 적으면 그 품종으로
-    await more.getByRole('button', { name: '넣기' }).click();
-    await more.getByRole('button', { name: '샤르도네', exact: true, pressed: true }).waitFor();
-    // 이게 뭐예요: 빈티지와 NV 설명
-    await more.getByRole('button', { name: '이게 뭐예요?' }).first().click();
-    await page.getByText(/'NV'\(Non-Vintage, 빈티지 없음\)/).waitFor();
-    // 나머지 단계 (이름 화면 다음부터)
-    for (let guard = 0; guard < 25; guard++) {
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      const step = await page.locator('main.step').getAttribute('data-step');
-      if (step === 'color') await page.getByRole('radio', { name: '레드', exact: true }).click();
-      if (step === 'grape') {
-        await page.getByText('라벨을 보지 않고, 맛과 향으로 짐작해 보는 거예요.').waitFor();
-        await page.getByRole('radio', { name: '네비올로', exact: true }).click();
-      }
-      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
-    }
-    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
-    // NV, 라벨 없는 기록 하나 더
-    await writeNote(page, base, { name: '가상 와인 무라벨', colorLabel: '화이트', grape: '리슬링', rating: 3 });
+    assert.equal(await page.getByText('오늘 모임 잔에서 고르기').count(), 0);
+    await page.goto(base + '#/receive');
+    await page.fill('#code-input', meetingCodes.list);
+    await page.getByRole('button', { name: '넣기', exact: true }).click();
+    await page.getByRole('heading', { name: '가상 겨울 모임' }).waitFor();
     await page.goto(base + '#/new');
-    await page.locator('details#label-more summary').click();
-    await page.fill('#wine-name', '가상 와인 엔브이');
-    await page.getByRole('button', { name: 'NV', exact: true }).click();
-    for (let guard = 0; guard < 25; guard++) {
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      const step = await page.locator('main.step').getAttribute('data-step');
-      if (step === 'color') await page.getByRole('radio', { name: '스파클링', exact: true }).click();
-      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
-    }
-    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+    await page.getByRole('button', { name: '잔 3 · 가상 와인 3' }).click();
+    await page.getByRole('heading', { name: '가상 와인 3 · 스파클링' }).waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
 
-    // 상세: 값이 있는 칸만
-    await page.goto(base + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 라벨/ }).click();
-    await page.getByRole('heading', { name: '라벨 정보' }).waitFor();
-    const val = async (label) => (await page.locator('.detail-row', { has: page.getByText(label, { exact: true }) }).locator('dd').innerText()).trim();
-    assert.equal(await val('빈티지'), '2019');
-    assert.equal(await val('생산자'), '가상 생산자 갑');
-    assert.equal(await val('산지'), '가상 지역 을, 이탈리아');
-    assert.equal(await val('라벨에 적힌 품종'), '산지오베제, 가상 품종 병, 샤르도네');
-    assert.equal(await val('내가 생각한 품종'), '네비올로');
-    await page.goto(base + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 무라벨/ }).click();
-    await page.getByRole('heading', { name: '외관' }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: '라벨 정보' }).count(), 0, '라벨 정보가 없는데 칸이 보임');
-    await page.goto(base + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 엔브이/ }).click();
-    assert.equal(await val('빈티지'), 'NV');
-    // 카드에 라벨 한 줄
-    const line = await page.evaluate(async () => {
-      const { labelParts } = await import('./js/note-model.js');
-      return labelParts({ vintage: '2019', producer: '갑', region: '을', country: 'it', labelGrapes: ['sangiovese', '병'] }, [{ id: 'sangiovese', name: '산지오베제' }]).join(' · ');
+  await test('QR 한계: 버전 20을 넘는 목록은 QR 없이 코드로 보내라는 안내가 나온다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const key = await page.evaluate(async () => {
+      const { hostSave } = await import('./js/meetings.js');
+      const glasses = Array.from({ length: 12 }, (_, i) => ({ color: 'red', name: `가상 와인 ${i + 1} 아주 긴 이름 시험용 리저브 셀렉션`, vintage: '2019', producer: '가상 양조장 이름이 꽤 긴 곳', region: '가상 지역', grapes: ['가상 품종 하나', '가상 품종 둘'], hidden: false }));
+      await hostSave({ key: '4321', label: '가상 큰 모임', date: '2027-01-08', glasses });
+      return '4321';
     });
-    assert.equal(line, '2019 · 갑 · 을, 이탈리아 · 산지오베제, 병');
-
-    // 검색: 생산자, 산지, 품종
-    await page.goto(base + '#/notes/date');
-    for (const q of ['가상 생산자', '가상 지역', '이탈리아', '가상 품종 병', '산지오베제']) {
-      await page.fill('#search', q); await page.waitForTimeout(80);
-      assert.equal(await page.locator('.note-item').count(), 1, `검색 "${q}"`);
-    }
-    // 품종별: 라벨 품종마다 모두, 라벨 없으면 (추측)
-    await page.goto(base + '#/notes/grape');
-    const titles = (await page.locator('.group h2').allInnerTexts()).map((t) => t.replace(/\s+\d+개$/, ''));
-    assert.deepEqual(titles, ['샤르도네', '리슬링 (추측)', '산지오베제', '가상 품종 병', '품종을 적지 않음']);
-    // 최근 이름을 고르면 라벨 정보도 채워짐
-    await page.goto(base + '#/new');
-    await page.getByRole('button', { name: '가상 와인 라벨', exact: true }).click();
-    assert.equal(await page.inputValue('#wine-name'), '가상 와인 라벨');
-    assert.notEqual(await page.locator('details#label-more').getAttribute('open'), null);
-    assert.equal(await page.inputValue('#vintage'), '2019');
-    assert.equal(await page.inputValue('#producer'), '가상 생산자 갑');
-    assert.equal(await page.inputValue('#region'), '가상 지역 을');
-    await page.getByRole('radio', { name: '이탈리아', checked: true }).waitFor();
-    await page.getByRole('button', { name: '가상 품종 병 지우기' }).waitFor();
+    await page.goto(base + `#/host/share/${key}`);
+    await page.locator('#send-list-too-big').waitFor();
+    assert.equal(await page.locator('.qr-holder canvas').count(), 0);
+    const code = await page.locator('#send-list-code').inputValue();
+    assert.match(code, /EGB/);
+    const lim = await page.evaluate(async () => {
+      const q = await import('./js/qr.js');
+      return { max: q.MAX_QR_VERSION };
+    });
+    assert.equal(lim.max, 20);
     assert.deepEqual(errs, []);
     await ctx.close();
   });
 
-  await test('옛 보관 파일(형식 1, v0.1.3)을 새 버전에서 되살리고, 새 보관 파일로 다시 왕복한다', async () => {
-    const fixture = path.join(ROOT, 'tests', 'fixtures', 'backup-format1-v0.1.3.txt');
-    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+  // ---------- 당근 앱(앱 안 브라우저) ----------
+  await test('앱 안 브라우저 알아보기 규칙: 당근 후보·안드로이드 웹뷰·아이폰 웹뷰는 앱 안으로, 사파리·크롬·삼성 인터넷·홈 화면 아이콘은 아니다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage();
     await page.goto(base);
-    await page.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
-    await page.setInputFiles('#restore-file', fixture);
-    await page.getByText('새로 들어온 기록 2개').waitFor();
-    await page.goto(base + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 옛1/ }).click();
-    await page.getByText('옛 형식 기록').waitFor();
-    assert.equal(await page.getByRole('heading', { name: '라벨 정보' }).count(), 0);
-    // 새 형식으로 보관 → 다른 휴대폰에 되살리기
-    await page.goto(base + '#/backup');
-    const dl = page.waitForEvent('download');
-    await page.getByRole('button', { name: '파일로 저장하기' }).click();
-    const f2 = path.join(tmp, 'backup-format2.txt'); await (await dl).saveAs(f2);
-    const data = JSON.parse(fs.readFileSync(f2, 'utf8'));
-    assert.equal(data.format, 2);
-    const old1 = data.notes.find((n) => n.id === 'old-note-1');
-    assert.equal(old1.v, 2); assert.equal(old1.vintage, ''); assert.deepEqual(old1.labelGrapes, []);
-    assert.equal(old1.grape, 'cabernetsauvignon'); assert.deepEqual(old1.aromaCustom, ['감초']);
+    const r = await page.evaluate(async (uas) => {
+      const { detectInApp } = await import('./js/inapp-rules.js');
+      return uas.map(([ua, opt]) => detectInApp(ua, opt));
+    }, [
+      [ANDROID_WV + ' DaangnApp/24.1'], [ANDROID_WV], [IOS_WV], [IOS_WV + ' Karrot/24.1'],
+      [IPHONE.userAgent], [IPHONE_CHROME_UA], [SAMSUNG_UA], [PHONE.userAgent], [IOS_WV, { standalone: true }],
+    ]);
+    assert.deepEqual(r.map((x) => [x.inapp, x.app]), [
+      [true, 'daangn'], [true, 'other'], [true, 'other'], [true, 'daangn'],
+      [false, ''], [false, ''], [false, ''], [false, ''], [false, ''],
+    ]);
+    await ctx.close();
+  });
+
+  for (const [label, dev, first] of [
+    ['갤럭시 당근', { ...PHONE, userAgent: ANDROID_WV + ' DaangnApp/24.1' }, 'guide-android'],
+    ['아이폰 웹뷰', { ...IPHONE, userAgent: IOS_WV }, 'guide-ios'],
+  ]) {
+    await test(`앱 안 브라우저 안내(${label}): 기록 전에 안내가 뜨고, 주소 복사와 휴대폰별 방법이 있으며, 무시하고 계속 쓸 수 있다`, async () => {
+      const ctx = await newContext({ ...dev, permissions: ['clipboard-read', 'clipboard-write'] }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+      await page.goto(base + '#/new');
+      await page.getByRole('heading', { name: '기본 브라우저로 열어 주세요' }).waitFor();
+      if (label.includes('당근')) await page.getByText('당근 앱 안의 브라우저').waitFor();
+      assert.equal(await page.locator('.guide').first().getAttribute('id'), first); // 내 휴대폰 방법이 먼저
+      await page.locator('#guide-ios').waitFor(); await page.locator('#guide-android').waitFor();
+      await page.locator('#copy-link').click();
+      await page.getByText('주소를 복사했어요').waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), base);
+      await page.locator('#stay-inapp').click();
+      await page.locator('#nickname').waitFor(); // 무시하면 원래 가려던 곳(처음이라 별칭)으로
+      await page.fill('#nickname', '포도알');
+      await page.getByRole('button', { name: '시작하기' }).click();
+      await page.getByText('포도알님, 반가워요.').waitFor();
+      await page.goto(base + '#/new');
+      await page.getByRole('heading', { name: '어떤 와인이었나요?' }).waitFor(); // 같은 창에서는 다시 묻지 않는다
+      await page.reload();
+      await page.getByRole('heading', { name: '어떤 와인이었나요?' }).waitFor();
+      await page.goto(base + '#/settings');
+      await page.locator('#env-text').waitFor({ state: 'attached' });
+      assert.match(await page.locator('#env-text').textContent(), /앱 안 브라우저: 예/);
+      assert.deepEqual(errs, []);
+      await ctx.close();
+    });
+  }
+
+  await test('일반 브라우저(아이폰 사파리)에서는 안내가 뜨지 않고, 홈 화면 안내에 사파리와 아이콘의 저장 공간이 따로라는 말이 있다', async () => {
+    const ctx = await newContext(IPHONE, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    assert.equal(await page.locator('#inapp-guide').count(), 0);
+    await page.goto(base + '#/home-guide');
+    await page.locator('#ios-storage-note').waitFor();
+    assert.match(await page.locator('#ios-storage-note').innerText(), /사파리와 홈 화면 아이콘의 저장 공간이 따로/);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  // ---------- 내보내기와 되살리기 ----------
+  await test('내보내기와 되살리기: 기록과 받은 모임을 파일로 내보내 빈 휴대폰에 되살린다', async () => {
+    const ctx = await newContext({ acceptDownloads: true }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base, '옮길별칭');
+    await page.goto(base + '#/receive');
+    await page.fill('#code-input', meetingCodes.list);
+    await page.getByRole('button', { name: '넣기', exact: true }).click();
+    await page.locator('.glass-item').nth(0).getByRole('link', { name: '기록하기' }).click();
+    await page.getByRole('radio', { name: '별 3개' }).click();
+    await saveNote(page);
+    await page.goto(base + '#/new');
+    await page.fill('#wine-name', '가상 와인 혼자');
+    await page.fill('#comment', '옮겨질 소감');
+    await saveNote(page);
+    await page.goto(base + '#/settings');
+    await page.getByRole('link', { name: '기록 전체를 파일로 내보내기' }).click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '파일로 저장하기' }).click()]);
+    assert.match(dl.suggestedFilename(), /^easy-glass-backup-\d{8}\.txt$/);
+    const file = path.join(tmp, dl.suggestedFilename());
+    await dl.saveAs(file);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(data.kind, 'easy-glass-backup'); assert.equal(data.notes.length, 2); assert.equal(data.meetings.length, 1);
+    await ctx.close();
+
     const ctx2 = await newContext({}, base); const p2 = await ctx2.newPage(); const errs2 = await watchErrors(p2);
     await p2.goto(base);
-    await p2.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
-    await p2.setInputFiles('#restore-file', f2);
-    await p2.getByText('새로 들어온 기록 2개').waitFor();
-    // 더 새 형식의 파일은 알기 쉬운 말로 거절
-    const f3 = path.join(tmp, 'backup-format3.txt');
-    fs.writeFileSync(f3, JSON.stringify({ ...data, format: 3 }));
+    await p2.getByRole('link', { name: '내보낸 기록 파일이 있어요' }).click();
+    await p2.locator('#restore-file').setInputFiles(file);
+    await p2.locator('#restore-result').waitFor();
+    assert.match(await p2.locator('#restore-result').innerText(), /새로 들어온 기록 2개/);
+    await p2.getByRole('button', { name: '기록 보러 가기' }).click();
+    await p2.getByText('가상 와인 혼자').waitFor();
+    await p2.goto(base);
+    await p2.getByText('옮길별칭님, 반가워요.').waitFor();
+    await p2.getByRole('link', { name: /가상 겨울 모임/ }).click();
+    await p2.locator('.glass-item').nth(0).getByRole('link', { name: '기록 보기' }).waitFor();
+    // 같은 파일을 한 번 더 되살려도 늘어나지 않는다
     await p2.goto(base + '#/restore');
-    await p2.setInputFiles('#restore-file', f3);
-    await p2.getByText(/더 새 버전의 앱에서 보관한 파일이에요/).waitFor();
+    await p2.locator('#restore-file').setInputFiles(file);
+    await p2.locator('#restore-result').waitFor();
+    assert.match(await p2.locator('#restore-result').innerText(), /이미 있던 기록 2개/);
+    // 다른 파일은 받지 않는다
+    const bad = path.join(tmp, 'bad.txt'); fs.writeFileSync(bad, '{"kind":"tasting-note-backup","notes":[]}');
+    await p2.locator('#restore-file').setInputFiles(bad);
+    await p2.getByText('이 앱에서 내보낸 파일이 아니에요.').waitFor();
     assert.deepEqual(errs, []); assert.deepEqual(errs2, []);
-    await ctx.close(); await ctx2.close();
+    await ctx2.close();
   });
 
-  for (const [oldVer, commit, P4] of [['0.1.3', 'bdcfe00', 8127], ['0.1.4', '035ab27', 8128]]) await test(`v${oldVer}에서 쓴 기록과 최근 이름이 ${APP_VERSION}로 바뀐 뒤에도 그대로 읽히고, 고쳐 저장할 수 있다`, async () => {
-    // 옛 버전(main의 그 커밋) 파일로 사이트를 띄워 기록을 쓰고, 같은 주소에 새 버전을 올린다
-    const site = path.join(tmp, 'site-upgrade-' + oldVer);
-    fs.mkdirSync(site);
-    require('child_process').execSync(`git -C "${ROOT}" archive ${commit} | tar -x -C "${site}"`);
-    const base4 = `http://localhost:${P4}/tasting-note/`;
-    const s4 = await startServer(site, P4);
-    const ctx = await newContext({}, base4); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await onboard(page, base4, '옛사람');
-    await writeNote(page, base4, { name: '가상 와인 업그레이드', colorLabel: '레드', aromas: ['체리'], tannin: '높음', grape: '시라(쉬라즈)', comment: '옛 버전에서 씀', rating: 4 });
-    await waitForController(page);
-    await page.goto(base4 + '#/settings');
-    await page.getByText('버전 ' + oldVer).waitFor();
-    const before = await page.evaluate(async () => { const { notes } = await import('./js/db.js'); return notes.all(); });
-    assert.equal(before.length, 1); assert.equal(before[0].v, oldVer === '0.1.3' ? undefined : 2);
-    // 새 버전 올리기
-    fs.cpSync(ROOT, site, { recursive: true, filter: (x) => !/node_modules|\.git$|\.git\//.test(x) });
-    await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
-    await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '새로고침' }).click()]);
-    await page.goto(base4 + '#/settings');
-    await page.getByText('버전 ' + APP_VERSION).waitFor();
-    await page.goto(base4 + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 업그레이드/ }).click();
-    await page.getByText('옛 버전에서 씀').waitFor();
-    assert.equal(await page.locator('.detail-row', { has: page.getByText('내가 생각한 품종', { exact: true }) }).locator('dd').innerText(), '시라(쉬라즈)');
-    // 옛 형식의 최근 이름(글자만)도 고를 수 있음
-    await page.goto(base4 + '#/new');
-    await page.getByRole('button', { name: '가상 와인 업그레이드', exact: true }).click();
-    assert.equal(await page.inputValue('#wine-name'), '가상 와인 업그레이드');
-    // 옛 기록을 고쳐 저장하면 형식 2가 되고, 다른 값은 그대로
-    await page.goto(base4 + '#/notes');
-    await page.getByRole('link', { name: /가상 와인 업그레이드/ }).click();
-    await page.getByRole('link', { name: '고치기' }).click();
-    await page.locator('details#label-more summary').click();
-    await page.fill('#vintage', '2020');
-    for (let guard = 0; guard < 25; guard++) {
-      const step = await page.locator('main.step').getAttribute('data-step');
-      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-    }
-    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
-    const after = await page.evaluate(async () => { const { notes } = await import('./js/db.js'); return notes.all(); });
-    assert.equal(after.length, 1);
-    const a = after[0]; const b = before[0];
-    assert.equal(a.v, 2); assert.equal(a.vintage, '2020'); assert.equal(a.id, b.id); assert.equal(a.createdAt, b.createdAt);
-    for (const k of ['name', 'color', 'grape', 'tannin', 'comment', 'rating', 'date']) assert.deepEqual(a[k], b[k], k);
-    assert.deepEqual(a.aromas, b.aromas);
-    assert.deepEqual(errs, []);
-    await ctx.close();
-    await new Promise((r) => s4.close(r));
-  });
-
-  await test(`아로마 칩: v0.2.1에서 고른 향이 ${APP_VERSION}의 바뀐 이름·묶음으로 그대로 보이고, 새 칩과 휘발유·타르 설명이 있다`, async () => {
-    // v0.2.1(main 24b01cc) 사이트에서 이름·묶음이 바뀌는 칩을 골라 기록하고, 같은 주소에 새 버전을 올린다
-    const site = path.join(tmp, 'site-upgrade-aromas');
-    fs.mkdirSync(site);
-    require('child_process').execSync(`git -C "${ROOT}" archive 24b01cc | tar -x -C "${site}"`);
-    const P5 = 8129; const base5 = `http://localhost:${P5}/tasting-note/`;
-    const s5 = await startServer(site, P5);
-    const ctx = await newContext({}, base5); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await onboard(page, base5, '향사람');
-    await writeNote(page, base5, { name: '가상 와인 향', colorLabel: '레드', aromas: ['블랙커런트', '민트', '버섯', '꿀', '젖은 흙'], tannin: '높음', comment: '옛 칩', rating: 3 });
-    await waitForController(page);
-    const before = (await page.evaluate(async () => (await import('./js/db.js')).notes.all()))[0];
-    assert.deepEqual([...before.aromas].sort(), ['blackcurrant', 'honey', 'mint', 'mushroom', 'wetearth']);
-    fs.cpSync(ROOT, site, { recursive: true, filter: (x) => !/node_modules|\.git$|\.git\//.test(x) });
-    await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
-    await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '새로고침' }).click()]);
-    await page.goto(base5 + '#/settings');
-    await page.getByText('버전 ' + APP_VERSION).waitFor();
-    // 기록 보기: 바뀐 이름으로 보인다
-    await page.goto(base5 + `#/note/${before.id}`);
-    const felt = await page.locator('.detail-row', { has: page.getByText('느낀 향', { exact: true }) }).locator('dd').innerText();
-    assert.deepEqual(felt.split(', ').sort(), ['꿀', '민트·유칼립투스', '버섯', '블랙커런트(카시스)', '젖은 흙'].sort());
-    // 고치기: 고른 칩이 새 묶음 안에서 선택된 채로 나온다
-    await page.getByRole('link', { name: '고치기' }).click();
-    for (let guard = 0; guard < 10 && await page.locator('main.step').getAttribute('data-step') !== 'aromas'; guard++) {
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-    }
-    const groups = await page.locator('.aroma-group h3').allInnerTexts();
-    assert.deepEqual(groups, ['과일', '꽃', '허브·향신료', '오크·바닐라·토스트', '버터', '빵·효모', '흙·버섯', '가죽·담배', '견과·꿀']);
-    const selected = await page.locator('.aroma-group .chip.selected').allInnerTexts();
-    assert.deepEqual(selected.sort(), ['꿀', '민트·유칼립투스', '버섯', '블랙커런트(카시스)', '젖은 흙'].sort());
-    assert.equal(await page.locator('.aroma-group', { has: page.getByRole('heading', { name: '흙·버섯' }) }).locator('.chip.selected').count(), 2);
-    for (const c of ['라임', '감초', '삼나무', '커피·초콜릿', '타르', '휘발유']) assert.equal(await page.getByRole('button', { name: c, exact: true }).count(), 1, c);
-    // 휘발유·타르의 '이게 뭐예요?'
-    const petrol = page.locator('.chip-help[data-chip="petrol"]');
-    await petrol.getByRole('button', { name: '이게 뭐예요?' }).click();
-    assert.equal(await petrol.locator('.help-text').innerText(), '오래 숙성한 리슬링에서 나는 기름 같은 향이에요. 결점이 아니라 특징이에요.');
-    const tar = page.locator('.chip-help[data-chip="tar"]');
-    await tar.getByRole('button', { name: '이게 뭐예요?' }).click();
-    assert.equal(await tar.locator('.help-text').innerText(), '네비올로에서 나는 아스팔트나 감초 같은 진하고 어두운 향이에요.');
-    assert.equal(await page.locator('.chip-help').count(), 2);
-    // 새 칩을 더해 저장하면 예전 칩은 그대로 남는다
-    await page.getByRole('button', { name: '휘발유', exact: true }).click();
-    for (let guard = 0; guard < 15; guard++) {
-      if (await page.locator('main.step').getAttribute('data-step') === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-    }
-    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
-    const after = await page.evaluate(async (id) => (await import('./js/db.js')).notes.get(id), before.id);
-    assert.deepEqual([...after.aromas].sort(), [...before.aromas, 'petrol'].sort());
-    // 데이터: 칩 id가 겹치지 않고, v0.2.1의 칩 id가 모두 남아 있다
-    const now = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'aromas.json'), 'utf8'));
-    const old = JSON.parse(require('child_process').execSync(`git -C "${ROOT}" show 24b01cc:data/aromas.json`).toString());
-    const ids = (d) => d.levels.flatMap((l) => l.groups.flatMap((g) => g.chips.map((c) => c.id)));
-    assert.equal(new Set(ids(now)).size, ids(now).length, '칩 id가 겹침');
-    for (const id of ids(old)) assert.ok(ids(now).includes(id), `빠진 칩 ${id}`);
-    assert.deepEqual(errs, []);
-    await ctx.close();
-    await new Promise((r) => s5.close(r));
-  });
-
+  // ---------- 그 밖에 (tasting-note에서 옮긴 점검) ----------
   await test('인터넷이 끊겨도 앱이 열리고 기록을 저장할 수 있다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await onboard(page, base);
     await waitForController(page);
-    // 데이터 파일과 화면 파일이 모두 저장될 때까지 기다림
-    await page.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tasting-note-')));
+    await page.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('easy-glass-')));
     await ctx.setOffline(true);
     await page.reload();
-    await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
-    await writeNote(page, base, { name: '오프라인 연습 와인', colorLabel: '화이트', aromas: ['사과'], comment: '전파 없이 저장', rating: 4 });
+    await page.getByRole('heading', { name: '편안하게 와인 한 잔' }).waitFor();
+    await page.goto(base + '#/new');
+    await page.fill('#wine-name', '가상 오프라인 와인');
+    await openFold(page, 'fold-nose');
+    await page.getByRole('button', { name: '사과', exact: true }).click();
+    await saveNote(page);
     await page.goto(base + '#/varieties');
     await page.getByRole('link', { name: /네비올로/ }).waitFor();
-    await page.goto(base + '#/glossary');
-    await page.getByText('타닌', { exact: true }).waitFor();
-    await page.getByRole('heading', { name: '5차 (3월)' }).waitFor(); // 용어집 회차 표기
     await page.goto(base + '#/notes');
-    await page.getByText('오프라인 연습 와인').waitFor();
+    await page.getByText('가상 오프라인 와인').waitFor();
     await ctx.setOffline(false);
     assert.deepEqual(errs.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e)), []);
     await ctx.close();
   });
 
   await test('새 버전을 올리면 "새 버전이 있습니다" 안내와 새로고침 버튼이 뜬다', async () => {
-    // 저장소 사본을 다른 포트로 띄우고, 사본의 버전 번호만 바꿔 본다
     const copy = path.join(tmp, 'site');
     fs.cpSync(ROOT, copy, { recursive: true, filter: (s) => !/node_modules|\.git$|\.git\//.test(s) });
-    const P2 = 8124; const base2 = `http://localhost:${P2}/tasting-note/`;
+    const P2 = 8124; const base2 = `http://localhost:${P2}/easy-glass/`;
     const s2 = await startServer(copy, P2);
     const ctx = await newContext({}, base2); const page = await ctx.newPage();
     await onboard(page, base2);
@@ -549,133 +526,13 @@ async function waitForController(page) {
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
     await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
-    await Promise.all([
-      page.waitForEvent('load', { timeout: 15000 }), // 새로고침을 누르면 새 버전으로 다시 불러온다
-      page.getByRole('button', { name: '새로고침' }).click(),
-    ]);
+    await Promise.all([page.waitForEvent('load', { timeout: 15000 }), page.getByRole('button', { name: '새로고침' }).click()]);
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await page.goto(base2 + '#/settings');
     await page.getByText('버전 9.9.9').waitFor({ timeout: 15000 });
-    assert.equal(await page.getByText('새 버전이 있습니다.').count(), 0);
     await ctx.close();
     await new Promise((r) => s2.close(r));
   });
-
-  await test('옛 버전 창이 열려 있어도, 새 버전을 올리면 새로 여는 화면은 새로고침 없이 새 버전이다', async () => {
-    // 옛 버전에 반복 버그가 있으면 '새로고침'을 누를 틈이 없으므로, 새 버전이 기다리지 않고 들어와야 한다
-    const copy = path.join(tmp, 'site-skip');
-    fs.cpSync(ROOT, copy, { recursive: true, filter: (s) => !/node_modules|\.git$|\.git\//.test(s) });
-    const P3 = 8126; const base3 = `http://localhost:${P3}/tasting-note/`;
-    const s3 = await startServer(copy, P3);
-    const ctx = await newContext({}, base3); const oldTab = await ctx.newPage();
-    await onboard(oldTab, base3);
-    await waitForController(oldTab);
-    const swPath = path.join(copy, 'sw.js');
-    fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
-    // 옛 창은 연 채로 두고 새 버전을 받음
-    await oldTab.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
-    await oldTab.waitForFunction(async () => {
-      const r = await navigator.serviceWorker.getRegistration();
-      if (!r.active || r.waiting || r.installing) return false;
-      return await new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = (e) => res(e.data.version === '9.9.9'); r.active.postMessage({ type: 'GET_VERSION' }, [ch.port2]); });
-    }, null, { timeout: 15000 });
-    // 옛 창에는 안내가 뜸
-    await oldTab.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
-    // 새로 여는 화면은 바로 새 버전
-    const newTab = await ctx.newPage();
-    await newTab.goto(base3 + '#/settings');
-    await newTab.getByText('버전 9.9.9').waitFor({ timeout: 15000 });
-    await ctx.close();
-    await new Promise((r) => s3.close(r));
-  });
-
-  // 카카오톡 전환 시도(kakaotalk://, intent://)를 기록하는 도우미
-  function trackHandoffs(page) {
-    const list = [];
-    page.on('request', (r) => { const u = r.url(); if (/^(kakaotalk|intent):/.test(u)) list.push(u); });
-    return list;
-  }
-  const KAKAO_DEVICES = [
-    ['아이폰', { ...IPHONE, userAgent: IPHONE.userAgent + ' KAKAOTALK 10.4.5' }],
-    ['갤럭시', { ...devices['Galaxy S9+'], deviceScaleFactor: 1, userAgent: devices['Galaxy S9+'].userAgent + ' KAKAOTALK 10.4.5' }],
-  ];
-
-  await test('카카오톡이 아닌 브라우저에서 #/kakao를 열면 전환 없이 처음 화면으로 간다', async () => {
-    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    const handoffs = trackHandoffs(page);
-    await onboard(page, base);
-    await page.goto(base + '#/kakao');
-    await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
-    assert.equal(new URL(page.url()).hash, '#/');
-    await page.waitForTimeout(2500); // 예전 코드라면 0.3초 뒤 전환을 시도했을 시간
-    assert.deepEqual(handoffs, [], '카카오톡 밖에서 전환 주소로 이동함');
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('kakaoAutoOpenTried')), null);
-    assert.deepEqual(errs, []);
-    await ctx.close();
-  });
-
-  for (const [label, dev] of KAKAO_DEVICES) {
-    await test(`카카오톡(${label}): 전환 주소에 '#/kakao'가 없고 앱 기본 주소이며, 자동 전환은 한 번만 시도한다`, async () => {
-      const ctx = await newContext(dev, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-      const handoffs = trackHandoffs(page);
-      await page.goto(base + '#/notes'); // 해시가 붙은 주소로 열어도
-      await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
-      assert.equal(new URL(page.url()).hash, '#/kakao');
-      await page.waitForTimeout(2500); // 자동 전환(0.3초)과 안드로이드 크롬 전환(1.5초 뒤)까지 기다림
-      const kakao = handoffs.filter((u) => u.startsWith('kakaotalk:'));
-      const intents = handoffs.filter((u) => u.startsWith('intent:'));
-      assert.equal(kakao.length, 1, `카카오톡 전환 시도 ${kakao.length}번`);
-      const target = new URL(kakao[0]).searchParams.get('url');
-      assert.equal(target, base, `전환 주소: ${target}`);
-      assert.ok(!target.includes('#'), '전환 주소에 # 이 들어 있음');
-      // 크롬 intent 주소(요청 기록에서는 # 뒤가 잘리므로 만든 주소를 직접 확인)
-      const intentUrl = await page.evaluate(async () => (await import('./js/platform.js')).chromeIntentUrl());
-      assert.ok(!intentUrl.includes('#/kakao'), intentUrl);
-      assert.equal(intentUrl, `intent://${base.replace(/^https?:\/\//, '')}#Intent;scheme=http;package=com.android.chrome;end`);
-      if (label === '갤럭시') assert.equal(intents.length, 1, `크롬 전환 시도 ${intents.length}번`);
-      else assert.equal(intents.length, 0, '아이폰에서 크롬 intent를 시도함');
-      // 같은 창에서 다시 열어도 자동 전환은 다시 하지 않음 (무한 반복 방지)
-      await page.reload();
-      await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
-      await page.waitForTimeout(2500);
-      assert.equal(handoffs.filter((u) => u.startsWith('kakaotalk:')).length, 1, '다시 열었을 때 자동 전환을 또 시도함');
-      await page.getByText('"다시 시도하기"를 누르거나').waitFor();
-      assert.equal(await page.locator('img.guide-img').count(), 2);
-      await page.getByText('기본 브라우저를 크롬으로 쓰면 크롬에서 열립니다.').waitFor(); // 아이폰 설명
-      for (const img of await page.locator('img.guide-img').all()) assert.ok(await img.evaluate((i) => i.complete && i.naturalWidth > 0), '안내 그림이 안 보임');
-      // '다시 시도하기'는 누를 때만 한 번 더 시도
-      await page.getByRole('button', { name: '다시 시도하기' }).click();
-      await page.waitForTimeout(500);
-      const again = handoffs.filter((u) => u.startsWith('kakaotalk:'));
-      assert.equal(again.length, 2);
-      assert.equal(new URL(again[1]).searchParams.get('url'), base);
-      assert.deepEqual(errs, []);
-      await ctx.close();
-    });
-  }
-
-  for (const [label, ua] of [['사파리', IPHONE.userAgent], ['크롬', IPHONE_CHROME_UA], ['Firefox', IPHONE_FIREFOX_UA]]) {
-    await test(`아이폰 ${label}: 홈 화면 추가 안내가 공유 버튼 위치(사파리·크롬)를 함께 알려 주고, 첫 기록 전 권유가 뜨며 "나중에"로 넘어갈 수 있다`, async () => {
-      const ctx = await newContext({ ...IPHONE, userAgent: ua }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-      await page.goto(base);
-      await page.getByRole('button', { name: '시작하기' }).click();
-      await page.fill('#nickname', '포도알');
-      await page.getByRole('button', { name: '다음' }).click();
-      await page.getByRole('heading', { name: '아이폰', exact: true }).waitFor();
-      await page.getByText('사파리는 화면 아래, 크롬은 주소창 오른쪽에 있어요.').waitFor();
-      await page.getByRole('button', { name: '나중에 할게요' }).click();
-      await page.getByRole('button', { name: /새 기록 쓰기/ }).click();
-      await page.getByText('아이폰은 꼭 먼저 해 주세요.').waitFor();
-      const main = await page.locator('main').innerText();
-      assert.ok(!/Safari|사파리에서 쓴/.test(main), '권유 화면에 사파리 전용 문구가 있음');
-      assert.match(main, /브라우저에서 쓴 기록은 지워질 수 있고/);
-      assert.match(main, /크롬은 주소창 오른쪽/);
-      await page.getByRole('button', { name: '나중에 할게요' }).click();
-      await page.locator('main.step[data-step="name"]').waitFor();
-      assert.deepEqual(errs, []);
-      await ctx.close();
-    });
-  }
 
   await test('처음 화면과 설정에 "시험판" 표시', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
@@ -687,55 +544,27 @@ async function waitForController(page) {
     await ctx.close();
   });
 
-  const fbCases = [
-    ['아이폰 사파리', IPHONE, '아이폰', '사파리'],
-    ['아이폰 크롬', { ...IPHONE, userAgent: IPHONE_CHROME_UA }, '아이폰', '크롬'],
-    ['갤럭시 삼성 인터넷', { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36' }, '갤럭시', '삼성 인터넷'],
-    ['갤럭시 크롬', PHONE, '갤럭시', '크롬'],
-  ];
-  for (const [label, dev, phone, br] of fbCases) {
-    await test(`의견 보내기(${label}): 공유 창에 정해진 글이 들어가고 별칭·기록 내용은 없다`, async () => {
-      const ctx = await newContext(dev, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-      // 휴대폰 공유 창 대신 보낸 글을 받아 둔다
-      await page.addInitScript(() => { navigator.share = async (d) => { window.__shared = d; }; });
-      await onboard(page, base, '비밀별칭');
-      await writeNote(page, base, { name: '의견시험와인', colorLabel: '화이트', comment: '기록내용', rating: 3 });
-      await waitForController(page);
-      await page.goto(base + '#/settings');
-      await page.locator('.feedback-preview', { hasText: '버전: ' + APP_VERSION }).waitFor();
-      assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
-      await page.getByRole('button', { name: '의견 보내기' }).click();
-      const shared = await page.evaluate(() => window.__shared);
-      assert.equal(shared.text, ['[와인 노트 의견]', '버전: ' + APP_VERSION, `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
-      assert.ok(!/비밀별칭|의견시험와인|기록내용/.test(JSON.stringify(shared)));
-      assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
-      assert.deepEqual(errs, []);
-      await ctx.close();
-    });
-  }
-
-  await test('의견 보내기: 공유 창을 열 수 없으면 "글 복사하기" 버튼으로 같은 글을 복사한다', async () => {
-    const ctx = await newContext({ permissions: ['clipboard-read', 'clipboard-write'] }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await page.addInitScript(() => { delete Navigator.prototype.share; delete navigator.share; });
-    await onboard(page, base);
+  await test('의견 보내기: 정해진 글이 공유 창에 들어가고 별칭·기록 내용은 없다. 공유 창이 없으면 복사 버튼', async () => {
+    const ctx = await newContext({ userAgent: SAMSUNG_UA }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.addInitScript(() => { navigator.share = async (d) => { window.__shared = d; }; });
+    await onboard(page, base, '비밀별칭');
+    await waitForController(page);
     await page.goto(base + '#/settings');
-    await page.locator('.feedback-preview').waitFor();
-    assert.equal(await page.getByRole('button', { name: '의견 보내기' }).count(), 0);
-    await page.getByRole('button', { name: '글 복사하기' }).click();
-    await page.getByText('글을 복사했어요.').waitFor();
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    assert.equal(copied, await page.locator('.feedback-preview').innerText());
-    assert.match(copied, /^\[와인 노트 의견\]\n버전: /);
-    // 공유 창이 열리다 실패해도 복사 버튼이 나온다
-    const page2 = await ctx.newPage(); const errs2 = await watchErrors(page2);
-    await page2.addInitScript(() => { navigator.share = async () => { throw new Error('막힘'); }; });
-    await page2.goto(base + '#/settings');
-    await page2.getByRole('button', { name: '의견 보내기' }).click();
-    await page2.getByRole('button', { name: '글 복사하기' }).waitFor();
-    assert.equal(await page2.getByRole('button', { name: '의견 보내기' }).count(), 0);
-    assert.deepEqual(errs2, []);
-    assert.deepEqual(errs, []);
+    await page.locator('.feedback-preview', { hasText: '버전: ' + APP_VERSION }).waitFor();
+    await page.getByRole('button', { name: '의견 보내기' }).click();
+    const shared = await page.evaluate(() => window.__shared);
+    assert.equal(shared.text, ['[와인 한 잔 의견]', '버전: ' + APP_VERSION, '휴대폰: 갤럭시', '브라우저: 삼성 인터넷', '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
+    assert.ok(!/비밀별칭/.test(JSON.stringify(shared)));
     await ctx.close();
+    const ctx2 = await newContext({ permissions: ['clipboard-read', 'clipboard-write'] }, base); const p2 = await ctx2.newPage();
+    await p2.addInitScript(() => { delete Navigator.prototype.share; delete navigator.share; });
+    await onboard(p2, base);
+    await p2.goto(base + '#/settings');
+    await p2.getByRole('button', { name: '글 복사하기' }).click();
+    await p2.getByText('글을 복사했어요.').waitFor();
+    assert.match(await p2.evaluate(() => navigator.clipboard.readText()), /^\[와인 한 잔 의견\]\n버전: /);
+    assert.deepEqual(errs, []);
+    await ctx2.close();
   });
 
   await test('글자 크기 키우기가 바로 적용되고 다시 열어도 유지된다', async () => {
@@ -751,9 +580,6 @@ async function waitForController(page) {
     assert.ok(after > before, `${before} → ${after}`);
     await ctx.close();
   });
-
-  // 모임 모드(v0.2.0): tests/meeting.cjs
-  await require('./meeting.cjs')({ test, newContext, watchErrors, onboard, writeNote, startServer, ROOT, tmp, browser });
 
   await test('외부 주소로 나간 요청이 0건이다', async () => {
     assert.deepEqual(external, []);

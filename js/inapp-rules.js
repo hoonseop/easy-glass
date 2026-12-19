@@ -7,7 +7,7 @@
 export const DAANGN = [/daangn/i, /karrot/i, /towneers/i];
 
 // 이름이 알려진 다른 앱 안 브라우저
-export const KNOWN_INAPP = [/KAKAOTALK/i, /NAVER\(inapp/i, /\bLine\//i, /Instagram/i, /FBAN|FBAV|FB_IAB/i, /DaumApps/i, /everytimeApp/i, /BAND\//i];
+export const KNOWN_INAPP = [/NAVER\(inapp/i, /\bLine\//i, /Instagram/i, /FBAN|FBAV|FB_IAB/i, /DaumApps/i, /everytimeApp/i, /BAND\//i];
 
 // 휴대폰에 따로 설치하는 일반 브라우저(앱 안 브라우저가 아님)
 const IOS_BROWSERS = /CriOS|FxiOS|EdgiOS|OPiOS|Whale|YaBrowser|DuckDuckGo|NAVER\(iPhone/i;

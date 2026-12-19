@@ -1,5 +1,5 @@
 /* 안내서 공통: 휴대폰에서 읽기 좋고, 인쇄하면 A4 한 장 분량 */
-:root { --wine: #7a1f3d; }
+:root { --wine: #3d5a3a; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #111; background: #fffdf8; line-height: 1.6; font-size: 18px; word-break: keep-all; overflow-wrap: anywhere; }
 main { max-width: 760px; margin: 0 auto; padding: 1rem 1.1rem 3rem; }

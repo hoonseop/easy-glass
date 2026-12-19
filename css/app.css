@@ -317,3 +317,6 @@ textarea.input { min-height: 96px; resize: vertical; }
 .label-block { margin-top: .6rem; }
 .sticky-save { position: sticky; bottom: 0; background: var(--bg); padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); z-index: 5; }
 .url-text { word-break: break-all; }
+.chip .swatch { display: inline-block; width: 1rem; height: 1rem; border-radius: 50%; margin-right: .35rem; vertical-align: -2px; border: 1px solid rgba(0,0,0,.15); }
+.fold > summary { gap: .5rem; }
+#menu-more > summary { min-height: 52px; display: flex; align-items: center; font-weight: 700; color: var(--wine); cursor: pointer; }
