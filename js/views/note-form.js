@@ -5,7 +5,7 @@ import { COLORS, DEPTHS, huesFor, NOSE_INTENSITY, SCALES, tanninMode, colorLabel
 import { notes, meta, newId } from '../db.js';
 import * as settings from '../settings.js';
 import { emptyNote, normalizeNote, vintageError, LABEL_FIELDS, GRAPE_SUGGESTIONS, cleanGrapes } from '../note-model.js';
-import { getMeeting, meetingNotes, notesByGlass, glassName, recentMeeting } from '../meetings.js';
+import { getMeeting, meetingNotes, notesByGlass, glassName, recentMeeting, wineView } from '../meetings.js';
 
 const hasContent = (d) => !!(d.name || d.rating || d.comment);
 
@@ -160,7 +160,9 @@ export async function noteFormView(editId, mk = null) {
     const addCustom = () => { d.grapes = cleanGrapes([...d.grapes, custom.value]); custom.value = ''; changed(); drawGrapes(); };
     custom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } });
 
+    const blind = inMeeting && wineView(d, meeting).blind;
     return h('section', { class: 'label-block' },
+      blind ? h('p', { class: 'notice', id: 'blind-hint' }, '나중에 공개하는 잔이에요. 빈티지·산지·품종을 짐작해 적어 두면, 공개된 뒤 실제 와인과 나란히 볼 수 있어요. 안 적어도 괜찮아요.') : null,
       h('label', { class: 'field-label', for: 'vintage' }, '빈티지'),
       h('div', { class: 'inline-form' }, vint, nvBtn), vErr,
       h('label', { class: 'field-label', for: 'producer' }, '생산자'),
@@ -265,7 +267,7 @@ export async function noteFormView(editId, mk = null) {
   }
 
   function draw() {
-    const glassTitle = inMeeting ? [d.name, colorLabel(d.color)].filter(Boolean).join(' · ') : '';
+    const glassTitle = inMeeting ? [wineView(d, meeting).title || d.name, colorLabel(d.color)].filter(Boolean).join(' · ') : '';
     mount(
       h('header', { class: 'topbar' },
         h('button', { class: 'back', type: 'button', onclick: quit }, '그만 쓰기'),

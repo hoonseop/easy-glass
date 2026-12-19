@@ -5,7 +5,7 @@ import { notes } from '../db.js';
 import { noteCard, sessionCard, shareButtons } from '../share.js';
 import { stamp } from '../backup.js';
 import { labelParts } from '../note-model.js';
-import { getMeeting, notesByGlass, meetingNotes } from '../meetings.js';
+import { getMeeting, notesByGlass, meetingNotes, meetingMap, wineView } from '../meetings.js';
 import { homeGuideCard } from './guides.js';
 
 // 파일 이름은 영문으로 (한글 이름을 버리는 브라우저가 있음)
@@ -19,7 +19,8 @@ async function lookups() {
   return { aromaLabel: (id) => aromaMap[id] || id, enrich };
 }
 
-const displayName = (n) => n.name || '이름 없는 와인';
+let MEETINGS = {};
+const displayName = (n) => wineView(n, MEETINGS[n.meetingKey]).title || '이름 없는 와인';
 
 // 품종별 묶기: 적은 품종마다(블렌드는 품종마다 모두). 품종을 적지 않은 기록은 따로 묶는다.
 export function grapeGroups(list) {
@@ -48,6 +49,7 @@ function noteItem(n) {
 
 export async function notesView(mode = 'date') {
   const L = await lookups();
+  MEETINGS = await meetingMap();
   const all = (await notes.all()).map(L.enrich).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt - a.createdAt));
 
   const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: '이름, 생산자, 산지, 품종, 향으로 찾기', 'aria-label': '기록 찾기' });
@@ -93,7 +95,7 @@ export async function notesView(mode = 'date') {
             type: 'button', class: 'btn btn-secondary',
             onclick: (e) => {
               e.currentTarget.remove();
-              shareHolder.replaceChildren(shareButtons(sessionCard(`${g.title} 기록`, g.items), cardName('meeting'), { saveLabel: '사진으로 저장하기' }));
+              shareHolder.replaceChildren(shareButtons(sessionCard(`${g.title} 기록`, g.items.map((x) => ({ ...x, name: displayName(x) }))), cardName('meeting'), { saveLabel: '사진으로 저장하기' }));
             },
           }, '이 모임 기록을 한 장으로 남기기') : null,
           shareHolder,
@@ -126,6 +128,27 @@ function scaleBar(v, count) {
   return h('span', { class: 'scale-bar', 'aria-hidden': 'true' }, Array.from({ length: count }, (_, i) => h('span', { class: i <= v ? 'on' : '' })));
 }
 
+// 나중에 공개하는 잔: 공개 전에는 기다리는 안내, 공개 뒤에는 내 짐작과 실제 와인을 나란히 보여 준다(어느 쪽이 맞는지 가리지 않는다).
+function blindBlock(n, wv) {
+  const mine = { grapes: (n.grapes || []).join(', '), region: n.region || '', vintage: n.vintage || '' };
+  if (!wv.actual) {
+    return h('section', { class: 'blind-block', id: 'blind-before' },
+      h('p', { class: 'notice' }, '아직 공개 전인 잔이에요. 주최자가 공개 QR이나 코드를 보여 주면 "모임 받기"로 받아 주세요. 써 둔 기록은 그대로 남아요.'),
+      (mine.grapes || mine.region || mine.vintage) ? h('dl', { class: 'detail' },
+        row('내 짐작: 품종', mine.grapes), row('내 짐작: 산지', mine.region), row('내 짐작: 빈티지', mine.vintage)) : null);
+  }
+  const a = wv.actual;
+  const real = { grapes: (a.grapes || []).join(', '), region: a.region || '', vintage: a.vintage || '' };
+  const rows = [['품종', 'grapes'], ['산지', 'region'], ['빈티지', 'vintage']].filter(([, k]) => mine[k] || real[k]);
+  return h('section', { class: 'blind-block', id: 'blind-after' },
+    h('h2', {}, `${wv.glassLabel}의 정체`),
+    h('p', { class: 'lead' }, [a.name, a.producer].filter(Boolean).join(' · ')),
+    rows.length ? h('table', { class: 'compare' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '내가 짐작한 것'), h('th', {}, '실제 와인'))),
+      h('tbody', {}, rows.map(([label, k]) => h('tr', {}, h('th', {}, label), h('td', {}, mine[k] || '—'), h('td', {}, real[k] || '—'))))) : null,
+    h('p', { class: 'muted small' }, '짐작과 실제를 나란히 두고 이야기 나눠 보세요.'));
+}
+
 export async function noteDetailView(id) {
   const L = await lookups();
   const raw = await notes.get(id);
@@ -133,6 +156,8 @@ export async function noteDetailView(id) {
   const n = L.enrich(raw);
   const aromaList = [...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])];
   const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
+  MEETINGS = meeting ? { [meeting.key]: meeting } : {};
+  const wv = wineView(n, meeting);
   const look = [n.depth != null ? DEPTHS[n.depth] : '', hueLabel(n.hue)].filter(Boolean);
   const tastes = SCALES.filter((s) => n[s.id] != null);
 
@@ -142,7 +167,8 @@ export async function noteDetailView(id) {
     n.rating ? h('p', { class: 'big-stars', 'aria-label': `별 ${n.rating}개` }, stars(n.rating)) : null,
     n.comment ? h('p', { class: 'quote' }, n.comment) : null,
 
-    n.labelLine ? h('dl', { class: 'detail' },
+    wv.blind ? blindBlock(n, wv) : null,
+    !wv.blind && n.labelLine ? h('dl', { class: 'detail' },
       row('빈티지', n.vintage),
       row('생산자', n.producer),
       row('산지', n.region),
@@ -164,7 +190,7 @@ export async function noteDetailView(id) {
     meeting ? h('a', { class: 'btn btn-ghost', href: `#/meeting/${meeting.key}` }, `${meeting.label || '모임'} 화면으로`) : null,
 
     h('h2', {}, '이 기록 남겨 두기'),
-    shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { saveLabel: '사진으로 저장하기' }),
+    shareButtons(noteCard({ ...n, name: displayName(n) }, L.aromaLabel), cardName('note'), { saveLabel: '사진으로 저장하기' }),
 
     h('div', { class: 'bottom-actions row' },
       h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
@@ -188,6 +214,7 @@ export async function savedView(id) {
   const n = L.enrich(raw);
   const isMeeting = !!n.meetingKey;
   const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
+  MEETINGS = meeting ? { [meeting.key]: meeting } : {};
   let nextGlass = -1;
   if (meeting) {
     const byGlass = notesByGlass(meeting, await meetingNotes(meeting.key));
@@ -199,7 +226,7 @@ export async function savedView(id) {
     h('p', { class: 'done-mark', 'aria-hidden': 'true' }, '✓'),
     h('h1', {}, '저장했어요'),
     h('p', { class: 'lead' }, `"${displayName(n)}" 기록이 이 휴대폰에 저장됐어요.`),
-    shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { sendLabel: '이 기록 사진으로 공유하기', saveLabel: '사진으로 저장하기' }),
+    shareButtons(noteCard({ ...n, name: displayName(n) }, L.aromaLabel), cardName('note'), { sendLabel: '이 기록 사진으로 공유하기', saveLabel: '사진으로 저장하기' }),
     isMeeting ? h('a', { class: 'btn btn-secondary', href: '#/backup' }, '기록 전체를 파일로 내보내기') : null,
     isMeeting ? homeGuideCard() : null,
 

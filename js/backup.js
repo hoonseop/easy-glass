@@ -4,8 +4,9 @@ import * as settings from './settings.js';
 import { normalizeNote } from './note-model.js';
 
 const KIND = 'easy-glass-backup';
-// 보관 파일 형식. 1: v0.1.0~ (기록, 받은 모임, 내가 만든 모임, 별칭)
-export const BACKUP_FORMAT = 1;
+// 보관 파일 형식. 1: v0.1.0 (기록은 3단계), 2: v0.2.0~ (기록은 5단계). 되살리기는 1과 2를 모두 받는다.
+// 형식 1 파일의 기록은 normalizeNote()가 5단계로 바꿔 넣는다.
+export const BACKUP_FORMAT = 2;
 
 export function stamp() {
   const d = new Date();

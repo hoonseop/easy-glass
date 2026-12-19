@@ -4,7 +4,7 @@ import { h, mount, go, topbar, toast, choiceGroup, formatDate, today } from '../
 import { COLORS, colorLabel } from '../labels.js';
 import { GRAPE_SUGGESTIONS, cleanGrapes, vintageError, normalizeVintage } from '../note-model.js';
 import { hostList, hostGet, hostSave, hostRemove, newKey, glassName } from '../meetings.js';
-import { encodeList, encodeReveal, toLongCode } from '../codec.js';
+import { encodeList, encodeReveal, toLongCode, THEME_MAX, INTRO_MAX } from '../codec.js';
 import { qrCanvas, fitsQr } from '../qr.js';
 import { shareButtons } from '../share.js';
 import { stamp } from '../backup.js';
@@ -49,6 +49,15 @@ export async function hostMeetingView(key) {
   nameIn.addEventListener('change', () => { m.label = nameIn.value.trim(); save(); });
   const dateIn = h('input', { class: 'input', type: 'date', id: 'm-date', value: m.date });
   dateIn.addEventListener('change', () => { m.date = dateIn.value; save(); });
+  const themeIn = h('input', { class: 'input', type: 'text', id: 'm-theme', maxlength: String(THEME_MAX), value: m.theme || '', placeholder: '예: 겨울밤, 구대륙과 신대륙' });
+  themeIn.addEventListener('change', () => { m.theme = themeIn.value.trim(); save(); });
+  const introIn = h('textarea', { class: 'input', id: 'm-intro', rows: '3', maxlength: String(INTRO_MAX), placeholder: '예: 가볍게 시작해서 묵직하게 마쳐요. 좋아하는 치즈가 있으면 가져오셔도 좋아요.' });
+  introIn.value = m.intro || '';
+  const left = h('p', { class: 'muted small', id: 'm-intro-left', 'aria-live': 'polite' });
+  const showLeft = () => { left.textContent = `${INTRO_MAX - introIn.value.length}자 남았어요`; };
+  showLeft();
+  introIn.addEventListener('input', showLeft);
+  introIn.addEventListener('change', () => { m.intro = introIn.value.trim(); save(); });
 
   const glassItems = h('ol', { class: 'glass-list host-glasses' }, m.glasses.map((g, i) => {
     const bits = [colorLabel(g.color), g.name, g.hidden ? '나중에 공개' : ''].filter(Boolean);
@@ -67,6 +76,9 @@ export async function hostMeetingView(key) {
     h('section', { class: 'set-block' },
       h('label', { class: 'field-label', for: 'm-label' }, '모임 이름'), nameIn,
       h('label', { class: 'field-label', for: 'm-date' }, '날짜'), dateIn,
+      h('label', { class: 'field-label', for: 'm-theme' }, '테마 (한 줄)'), themeIn,
+      h('label', { class: 'field-label', for: 'm-intro' }, '모임 소개'), introIn, left,
+      h('p', { class: 'muted small' }, `소개는 ${INTRO_MAX}자까지 쓸 수 있어요. 잔이 많거나 이름이 길어 QR 한 장에 다 들어가지 않으면 코드로 보내도록 알려 드려요.`),
     ),
     h('section', { class: 'set-block' },
       h('h2', {}, `와인 목록 (${m.glasses.length}잔)`),
@@ -176,7 +188,7 @@ function sendBlock(id, title, payload, fileKind) {
   return h('section', { class: 'set-block', id },
     h('h2', {}, title),
     fits ? qrBlock(payload, fileKind) : h('p', { class: 'notice notice-warn', id: `${id}-too-big` },
-      h('strong', {}, 'QR 한 장에 다 들어가지 않아요. '), '아래 코드를 복사해 채팅방에 올려 주세요. 잔 수를 줄이거나 이름을 짧게 하면 QR로도 보낼 수 있어요.'),
+      h('strong', {}, 'QR 한 장에 다 들어가지 않아요. '), '아래 코드를 복사해 채팅방에 올려 주세요. 소개를 줄이거나 와인 이름을 짧게 하면 QR로도 보낼 수 있어요.'),
     codeBox(`${id}-code`, payload, fits ? '코드 (채팅방에 올리기)' : '코드로 보내기'),
   );
 }
@@ -190,16 +202,24 @@ export async function hostShareView(key) {
     return;
   }
   const revealArea = h('div', {});
+  const picks = m.glasses.map((g, i) => (g.hidden ? { i, box: h('input', { type: 'checkbox', checked: true, 'data-glass': String(i) }) } : null)).filter(Boolean);
   mount(topbar('QR·코드로 보내기', back), h('main', { class: 'page host-share' },
     h('h1', {}, m.label || '모임'),
     h('p', { class: 'lead' }, `${formatDate(m.date)} · ${m.glasses.length}잔`),
     sendBlock('send-list', '1. 모임 시작: 목록 보내기', encodeList(m), 'list'),
     m.glasses.some((g) => g.hidden) ? h('section', { class: 'set-block', id: 'send-reveal-wrap' },
       h('h2', {}, '2. 나중에 공개하는 잔 공개하기'),
+      h('p', { class: 'muted small' }, '공개할 잔을 고르세요. 몇 잔만 먼저 공개하고, 나머지는 나중에 다시 만들어 보내도 돼요. 참석자가 써 둔 기록은 그대로 남아요.'),
+      h('div', { class: 'reveal-picks', id: 'reveal-picks' }, picks.map(({ i, box }) => h('label', { class: 'check-row' }, box,
+        ` ${glassName(m, i)} · ${m.glasses[i].name || '이름 없음'}`))),
       h('button', {
         type: 'button', class: 'btn btn-primary', id: 'show-reveal',
-        onclick: (e) => { e.currentTarget.remove(); revealArea.replaceChildren(sendBlock('send-reveal', '공개 QR·코드', encodeReveal(m), 'reveal')); },
-      }, '공개 QR·코드 보이기'),
+        onclick: () => {
+          const only = picks.filter((p) => p.box.checked).map((p) => p.i);
+          if (!only.length) { toast('공개할 잔을 하나 이상 골라 주세요.'); return; }
+          revealArea.replaceChildren(sendBlock('send-reveal', `공개 QR·코드 (${only.map((i) => glassName(m, i)).join(', ')})`, encodeReveal(m, only), 'reveal'));
+        },
+      }, '공개 QR·코드 만들기'),
       revealArea,
     ) : null,
   ));

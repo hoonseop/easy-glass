@@ -320,3 +320,21 @@ textarea.input { min-height: 96px; resize: vertical; }
 .chip .swatch { display: inline-block; width: 1rem; height: 1rem; border-radius: 50%; margin-right: .35rem; vertical-align: -2px; border: 1px solid rgba(0,0,0,.15); }
 .fold > summary { gap: .5rem; }
 #menu-more > summary { min-height: 52px; display: flex; align-items: center; font-weight: 700; color: var(--wine); cursor: pointer; }
+
+/* 모임 소개 */
+.meeting-intro { background: var(--card, #fff); border-left: 4px solid #3d5a3a; border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0 1rem; }
+.meeting-theme { font-weight: 700; margin: 0 0 0.25rem; }
+.meeting-intro-text { white-space: pre-line; margin: 0; }
+
+/* 부분 공개 고르기 */
+.reveal-picks { display: grid; gap: 0.4rem; margin: 0.5rem 0 0.75rem; }
+.check-row { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; }
+.check-row input { width: 1.4rem; height: 1.4rem; }
+
+/* 블라인드: 짐작과 실제 */
+.compare { width: 100%; border-collapse: collapse; margin: 0.5rem 0; }
+.compare th, .compare td { text-align: left; padding: 0.45rem 0.4rem; border-bottom: 1px solid #e3e8df; vertical-align: top; }
+.compare thead th { font-size: 0.9rem; color: #555; }
+
+/* ♥ 오늘의 한 잔 */
+.fav-btn { font-size: 1.3rem; color: #a0522d; min-width: 2.6rem; }

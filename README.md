@@ -21,7 +21,8 @@
 - [docs/requirements.md](docs/requirements.md): 요구 사항 정본, 결정, tasting-note와의 차이, 진행 기록과 남은 일
 - [docs/attendee-guide.html](docs/attendee-guide.html): 참석자용 안내(A4 한 장)
 - [docs/host-guide.html](docs/host-guide.html): 주최자용 안내(첫 쪽: 당일 진행 요약)
-- [docs/device-checklist.md](docs/device-checklist.md): 실기기 확인 목록(아이폰·갤럭시, 당근 채팅 링크)
+- [docs/device-checklist.md](docs/device-checklist.md): 실기기 확인 목록(아이폰·갤럭시, 당근 채팅 링크, 공개 QR, 결과 카드)
+- [docs/screenshots/](docs/screenshots/): 화면 사진(지어낸 모임·와인). `SHOTS=1 npm test`로 다시 만듭니다.
 
 ## 개발
 
@@ -39,6 +40,6 @@ npm run serve
 
 - `npm test`: `tests/run.cjs`를 Playwright로 돌립니다. 내 크롬으로 돌리려면 `CHROME_PATH=크롬 경로`, 일부만 돌리려면 `ONLY=정규식`을 붙입니다.
 - `npm run serve`: http://localhost:8080/easy-glass/ 로 띄웁니다(Pages와 같은 하위 경로).
-- 앱 파일을 바꾸면 `sw.js`의 `VERSION`을 올립니다(서비스 워커 캐시 이름이 함께 바뀝니다).
+- 현재 버전 0.2.0. 앱 파일을 바꾸면 `sw.js`의 `VERSION`을 올립니다(서비스 워커 캐시 이름이 함께 바뀝니다).
 - 앱 안 브라우저(당근 앱 등) 알아보기 규칙은 `js/inapp-rules.js` 한 곳에 있습니다.
 - `tools/`: 아이콘(`make-icons.mjs`), 안내 그림(`make-guide-svgs.mjs`), 접속 QR(`make-qr.mjs`) 만들기.

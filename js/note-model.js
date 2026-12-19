@@ -1,8 +1,13 @@
 // 기록 한 건의 구조와 형식 버전. 모든 칸은 선택이다(아무것도 안 적어도 저장된다).
-// 형식 1 (v0.1.0~): 별점, 소감, 와인 이름·종류, 빈티지·생산자·산지(글자), 품종(여러 개, 자유 입력),
-//   외관·향·맛, 음식 메모. 모임 잔에서 쓰면 meetingKey와 glass가 붙는다.
+// 형식 1 (v0.1.0): 별점, 소감, 와인 이름·종류, 빈티지·생산자·산지(글자), 품종(여러 개, 자유 입력),
+//   외관·향·맛(3단계: 0·1·2), 음식 메모. 모임 잔에서 쓰면 meetingKey와 glass가 붙는다.
+// 형식 2 (v0.2.0~): 외관·향·맛이 5단계(0~4). '마음에 든 잔'(fav)이 생김.
+//   형식 1 기록은 읽을 때 낮음 1·중간 3·높음 5(저장 값 0·2·4)로 바꾼다. 앱을 열 때 한 번 바꿔 저장하고,
+//   내보내기 파일에 든 형식 1 기록도 되살릴 때 같은 방법으로 바꾼다.
 
-export const NOTE_FORMAT = 1;
+import { LEVEL_KEYS } from './labels.js';
+
+export const NOTE_FORMAT = 2;
 
 // 라벨 정보 칸 (최근 이름을 고를 때 함께 채우는 칸, 모임 잔에서 받아 오는 칸)
 export const LABEL_FIELDS = ['vintage', 'producer', 'region', 'grapes'];
@@ -22,8 +27,9 @@ export function emptyNote() {
     id: null, name: '', color: null, date: '', rating: 0, comment: '',
     depth: null, hue: null, noseIntensity: null, aromas: [], aromaCustom: [],
     sweetness: null, acidity: null, tannin: null, alcohol: null, body: null, finish: null,
-    food: '',
+    food: '', fav: false,
     ...emptyLabel(),
+    v: NOTE_FORMAT,
   };
 }
 
@@ -39,9 +45,18 @@ export function cleanGrapes(list) {
   return out.slice(0, 8);
 }
 
+// 형식 1(3단계) 값을 5단계로: 0→0(낮음 1), 1→2(중간 3), 2→4(높음 5)
+export function upgradeLevels(raw) {
+  const n = { ...raw };
+  for (const k of LEVEL_KEYS) if (Number.isInteger(n[k]) && n[k] >= 0 && n[k] <= 2) n[k] *= 2;
+  return n;
+}
+export const isOldFormat = (raw) => !(Number(raw && raw.v) >= 2);
+
 export function normalizeNote(raw) {
   if (!raw || typeof raw !== 'object') return raw;
-  const n = { ...emptyNote(), ...raw };
+  const src = isOldFormat(raw) ? upgradeLevels(raw) : raw;
+  const n = { ...emptyNote(), ...src };
   n.name = str(n.name, 60);
   n.comment = str(n.comment, 100);
   n.food = str(n.food, 200);
@@ -50,6 +65,8 @@ export function normalizeNote(raw) {
   n.region = str(n.region, 40);
   n.grapes = cleanGrapes(n.grapes);
   n.rating = level(n.rating, 5) || 0;
+  for (const k of LEVEL_KEYS) n[k] = level(n[k], 4);
+  n.fav = n.fav === true;
   if (!Array.isArray(n.aromas)) n.aromas = [];
   if (!Array.isArray(n.aromaCustom)) n.aromaCustom = [];
   n.v = NOTE_FORMAT;
