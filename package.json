@@ -1,0 +1,13 @@
+{
+  "name": "easy-glass",
+  "private": true,
+  "description": "편안하게 와인 한 잔 (개발·점검용 설정. 앱 배포에는 필요 없음)",
+  "scripts": {
+    "serve": "node tools/serve.mjs 8080",
+    "test": "node tests/run.cjs",
+    "screenshots": "SHOTS=1 node tests/run.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

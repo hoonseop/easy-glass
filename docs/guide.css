@@ -1,0 +1,40 @@
+/* 안내서 공통: 휴대폰에서 읽기 좋고, 인쇄하면 A4 한 장 분량 */
+:root { --wine: #7a1f3d; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #111; background: #fffdf8; line-height: 1.6; font-size: 18px; word-break: keep-all; overflow-wrap: anywhere; }
+main { max-width: 760px; margin: 0 auto; padding: 1rem 1.1rem 3rem; }
+h1 { font-size: 1.6rem; color: var(--wine); margin: .5rem 0 .3rem; line-height: 1.3; }
+h2 { font-size: 1.2rem; margin: 1.4rem 0 .4rem; padding: .3rem .6rem; background: var(--wine); color: #fff; border-radius: 8px; }
+h3 { font-size: 1.05rem; margin: .9rem 0 .2rem; }
+p, li { margin: .3rem 0; }
+ol, ul { padding-left: 1.4rem; }
+.lead { font-size: 1.05rem; }
+.box { background: #fff4d6; border-left: 6px solid #a86b00; padding: .6rem .9rem; border-radius: 8px; margin: .7rem 0; }
+.soft { background: #f6e4ea; border-left: 6px solid var(--wine); padding: .6rem .9rem; border-radius: 8px; margin: .7rem 0; }
+.url { font-size: 1.15rem; font-weight: 800; word-break: break-all; }
+.qr { width: 160px; height: 160px; float: right; margin: 0 0 .5rem 1rem; border: 1px solid #ccc; }
+img.fig { display: block; width: 100%; max-width: 640px; height: auto; margin: .4rem 0; border-radius: 8px; background: #f5f0f1; }
+.two { display: grid; grid-template-columns: 1fr; gap: .4rem 1.2rem; }
+@media (min-width: 700px) { .two { grid-template-columns: 1fr 1fr; } }
+.muted { color: #4d4d4d; font-size: .95rem; }
+code { background: #f1ecec; padding: 0 .25rem; border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+td, th { border: 1px solid #d9caca; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+@media print {
+  body { font-size: 8.6pt; line-height: 1.32; background: #fff; }
+  main { max-width: none; padding: 0; }
+  h1 { font-size: 14pt; margin: 0 0 .1rem; }
+  h2 { font-size: 9.6pt; margin: .35rem 0 .12rem; padding: .05rem .4rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h3 { font-size: 9.5pt; margin: .2rem 0 0; }
+  p, li { margin: .1rem 0; }
+  ol, ul { margin: .1rem 0; }
+  .two { grid-template-columns: 1fr 1fr; gap: 0 .8rem; }
+  img.fig { max-width: 46%; margin: .15rem 0; }
+  .two > div { display: grid; grid-template-columns: 44% 1fr; gap: 0 .5rem; align-items: start; }
+  .two > div > h3 { grid-column: 1 / -1; }
+  .two img.fig { max-width: 100%; grid-row: span 2; }
+  .box, .soft { padding: .25rem .6rem; margin: .3rem 0; }
+  .qr { width: 95px; height: 95px; }
+  .no-print { display: none; }
+  @page { size: A4; margin: 9mm; }
+}
