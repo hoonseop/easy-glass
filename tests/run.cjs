@@ -236,7 +236,7 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await page.getByRole('radio', { name: '화이트' }).click();
     assert.equal(await page.locator('[data-scale=tannin]').count(), 0, '화이트인데 타닌이 보임');
     assert.match(await page.locator('[data-scale=acidity] .field-label').innerText(), /침이 고이나요/); // 권하는 말투
-    await page.locator('[data-scale=acidity]').getByRole('radio', { name: '높음' }).click();
+    await page.locator('[data-scale=acidity]').getByRole('radio', { name: '높음', exact: true }).click();
     await page.fill('#vintage', '2021');
     await page.fill('#producer', '가상 양조장');
     await page.fill('#region', '가상 마을');
@@ -245,7 +245,7 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await page.locator('#grape-input').press('Enter');
     const id = await saveNote(page);
     const n = (await allNotes(page)).find((x) => x.id === id);
-    assert.equal(n.color, 'white'); assert.equal(n.acidity, 2); assert.equal(n.tannin, null);
+    assert.equal(n.color, 'white'); assert.equal(n.acidity, 4); assert.equal(n.tannin, null);
     assert.deepEqual(n.grapes, ['소비뇽 블랑', '가상 품종']);
     assert.deepEqual(n.aromas, ['apple']);
     assert.equal(n.vintage, '2021');
@@ -310,7 +310,7 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await me.getByRole('link', { name: '모임 받기' }).click();
     await me.locator('#qr-photo').setInputFiles(qrPng);
     await me.getByRole('heading', { name: '가상 겨울 모임' }).waitFor();
-    assert.deepEqual(await me.locator('.glass-item .glass-title').allInnerTexts(), ['잔 1 · 가상 와인 1', '잔 2 (나중에 공개)', '잔 3 · 가상 와인 3']);
+    assert.deepEqual(await me.locator('.glass-item .glass-title').allInnerTexts(), ['잔 1 · 가상 와인 1', '잔 2', '잔 3 · 가상 와인 3']);
     // 잔 1: 이름·종류·품종이 채워진 채로 열리고, 별점만 남겨 저장
     await me.locator('.glass-item').nth(0).getByRole('link', { name: '기록하기' }).click();
     await me.getByRole('heading', { name: '가상 와인 1 · 레드' }).waitFor();

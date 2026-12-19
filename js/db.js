@@ -1,5 +1,5 @@
 // 기기 안 저장소(IndexedDB). 서버로 보내는 것은 없다.
-import { normalizeNote, NOTE_FORMAT } from './note-model.js';
+import { normalizeNote, NOTE_FORMAT, isOldFormat } from './note-model.js';
 
 // 같은 주소(hoonseop.github.io)의 다른 앱과 겹치지 않도록 이름 앞에 easy-glass를 붙인다.
 export const DB_NAME = 'easy-glass';
@@ -68,4 +68,19 @@ export async function requestPersist() {
     }
   } catch (e) { /* 지원하지 않으면 무시 */ }
   return false;
+}
+
+// 앱을 열 때 한 번: 형식 1(v0.1.0, 3단계) 기록과 쓰다 만 기록을 5단계로 바꿔 저장한다.
+// 바꾼 기록은 형식 2가 되므로 다시 바뀌지 않는다. 고친 시각(updatedAt)은 그대로 둔다.
+export async function migrateNotes() {
+  const raw = (await tx('notes', 'readonly', (s) => s.getAll())) || [];
+  let changed = 0;
+  for (const r of raw) {
+    if (!isOldFormat(r)) continue;
+    await notes.put(normalizeNote(r));
+    changed++;
+  }
+  const draft = await meta.get('draft');
+  if (draft && isOldFormat(draft)) await meta.set('draft', normalizeNote(draft));
+  return changed;
 }

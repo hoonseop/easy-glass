@@ -1,5 +1,8 @@
 // 화면에 보이는 선택지 이름. 기록에는 id와 단계 번호(0부터)가 저장된다.
 
+// 단계 척도 칸 이름(옛 3단계 기록을 5단계로 바꿀 때 쓴다)
+export const LEVEL_KEYS = ['depth', 'noseIntensity', 'sweetness', 'acidity', 'tannin', 'alcohol', 'body', 'finish'];
+
 export const COLORS = [
   { id: 'sparkling', label: '스파클링', swatch: '#f3e7a6' },
   { id: 'white', label: '화이트', swatch: '#f1e08a' },
@@ -8,7 +11,8 @@ export const COLORS = [
   { id: 'sweet', label: '스위트', swatch: '#d99a2b' },
 ];
 
-export const DEPTHS = ['옅음', '중간', '진함'];
+// 단계 척도는 모두 5단계(v0.2.0~). 기록에는 0~4가 저장된다.
+export const DEPTHS = ['아주 옅음', '옅음', '중간', '진함', '아주 진함'];
 
 const WHITE_HUES = [
   { id: 'lemon', label: '레몬색', swatch: '#f4ec9a' },
@@ -38,22 +42,22 @@ export function huesFor(color) {
 
 export const ALL_HUES = [...WHITE_HUES, ...RED_HUES, ...ROSE_HUES];
 
-export const NOSE_INTENSITY = ['약함', '중간', '강함'];
+export const NOSE_INTENSITY = ['아주 약함', '약함', '중간', '강함', '아주 강함'];
 
 // 맛 여섯 척도
 // ask: 기록 화면에서 권하는 말투로 묻는 문장
 export const SCALES = [
-  { id: 'sweetness', label: '당도', ask: '단맛이 느껴지나요?', options: ['드라이', '약간 단맛', '단맛'] },
-  { id: 'acidity', label: '산도', ask: '입에 침이 고이나요? 느껴지는 만큼 골라 보세요.', options: ['낮음', '중간', '높음'] },
-  { id: 'tannin', label: '타닌', ask: '잇몸이 마르고 떫은 느낌이 있나요?', options: ['낮음', '중간', '높음'] },
-  { id: 'alcohol', label: '알코올', ask: '삼킨 뒤 목이 따뜻해지나요?', options: ['낮음', '중간', '높음'] },
-  { id: 'body', label: '바디', ask: '입 안에서 가볍게, 혹은 묵직하게 느껴지나요?', options: ['가벼움', '중간', '묵직함'] },
-  { id: 'finish', label: '여운', ask: '삼킨 뒤 맛이 얼마나 남아 있나요?', options: ['짧음', '중간', '김'] },
+  { id: 'sweetness', label: '당도', ask: '단맛이 느껴지나요?', options: ['드라이', '살짝 단맛', '중간 단맛', '단맛', '아주 달콤'] },
+  { id: 'acidity', label: '산도', ask: '입에 침이 고이나요? 느껴지는 만큼 골라 보세요.', options: ['낮음', '약간 낮음', '중간', '약간 높음', '높음'] },
+  { id: 'tannin', label: '타닌', ask: '잇몸이 마르고 떫은 느낌이 있나요?', options: ['거의 없음', '약간 떫음', '중간', '꽤 떫음', '아주 떫음'] },
+  { id: 'alcohol', label: '알코올', ask: '삼킨 뒤 목이 따뜻해지나요?', options: ['낮음', '약간 낮음', '중간', '약간 높음', '높음'] },
+  { id: 'body', label: '바디', ask: '입 안에서 가볍게, 혹은 묵직하게 느껴지나요?', options: ['아주 가벼움', '가벼움', '중간', '묵직함', '아주 묵직함'] },
+  { id: 'finish', label: '여운', ask: '삼킨 뒤 맛이 얼마나 남아 있나요?', options: ['아주 짧음', '짧음', '중간', '김', '아주 김'] },
 ];
 
-// 타닌(떫은맛): 화이트·스파클링은 숨긴다. 나머지는 느껴질 때만 고르면 된다(모든 항목이 선택).
+// 타닌(떫은맛): 화이트·스파클링·로제는 숨긴다. 나머지는 느껴질 때만 고르면 된다(모든 항목이 선택).
 export function tanninMode(color) {
-  if (color === 'white' || color === 'sparkling') return 'hidden';
+  if (color === 'white' || color === 'sparkling' || color === 'rose') return 'hidden';
   return 'shown';
 }
 

@@ -1,6 +1,6 @@
 // 오프라인에서도 앱이 열리도록 파일을 휴대폰에 저장해 두는 일꾼(서비스 워커).
 // ▶ PR마다 아래 버전 번호를 올린다. 이 숫자가 바뀌면 참석자 휴대폰에 "새 버전이 있습니다"가 뜬다.
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 // 같은 주소의 다른 앱(tasting-note, manito)과 겹치지 않도록 캐시 이름 앞에 easy-glass를 붙인다.
 const CACHE_PREFIX = 'easy-glass-';

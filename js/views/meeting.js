@@ -13,12 +13,16 @@ export async function meetingView(key) {
   mount(topbar('모임', '#/'), h('main', { class: 'page' },
     h('h1', {}, m.label || '오늘 모임'),
     m.date ? h('p', { class: 'lead' }, formatDate(m.date)) : null,
+    m.theme || m.intro ? h('section', { class: 'meeting-intro', id: 'meeting-intro' },
+      m.theme ? h('p', { class: 'meeting-theme' }, m.theme) : null,
+      m.intro ? h('p', { class: 'meeting-intro-text' }, m.intro) : null) : null,
+    h('h2', {}, '오늘 마시는 순서'),
     h('p', { class: 'muted' }, '마시는 잔마다 눌러서 편하게 적어 보세요. 별점만 남겨도 돼요.'),
-    h('ol', { class: 'glass-list' }, m.glasses.map((g, i) => {
+    h('ol', { class: 'glass-list', id: 'serve-order' }, m.glasses.map((g, i) => {
       const note = byGlass[i];
       const open = !g.hidden || g.revealed;
-      const title = open ? `${glassName(m, i)} · ${g.name || ''}` : `${glassName(m, i)} (나중에 공개)`;
-      const line = open ? labelParts(g).join(' · ') : '';
+      const title = open && g.name ? `${glassName(m, i)} · ${g.name}` : glassName(m, i);
+      const line = open ? labelParts(g).join(' · ') : '나중에 공개';
       return h('li', { class: 'glass-item' },
         h('span', { class: 'dot', 'data-color': g.color }),
         h('span', { class: 'glass-main' },

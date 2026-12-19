@@ -49,7 +49,7 @@ async function applyList(incoming) {
   let m;
   if (cur && cur.glasses.length === incoming.glasses.length) {
     // 같은 모임을 다시 받음: 이미 공개된 잔 정보는 지키고 나머지는 새로 받은 것으로
-    m = { ...cur, label: incoming.label || cur.label, date: incoming.date || cur.date };
+    m = { ...cur, label: incoming.label || cur.label, date: incoming.date || cur.date, theme: incoming.theme || '', intro: incoming.intro || '' };
     m.glasses = cur.glasses.map((g, i) => (g.revealed ? g : { ...g, ...incoming.glasses[i] }));
   } else {
     m = { ...incoming, receivedAt: Date.now() };

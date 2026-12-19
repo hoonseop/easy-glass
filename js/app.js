@@ -1,7 +1,7 @@
 // 앱 시작과 화면 이동
 import { loadSettings, get } from './settings.js';
 import { registerWorker } from './update.js';
-import { requestPersist } from './db.js';
+import { requestPersist, migrateNotes } from './db.js';
 import { isStandalone } from './platform.js';
 import { mount, h } from './ui.js';
 import { homeView } from './views/home.js';
@@ -78,6 +78,7 @@ function queueRoute() {
 
 async function start() {
   await loadSettings();
+  try { await migrateNotes(); } catch (e) { console.warn(e); }
   document.documentElement.dataset.standalone = String(isStandalone());
   window.addEventListener('hashchange', queueRoute);
   await queueRoute();
