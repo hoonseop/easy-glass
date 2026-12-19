@@ -154,6 +154,34 @@ export function sessionCard(title, notes) {
   }));
 }
 
+// 모임 결과 카드: 별칭, 모임 이름·날짜·테마, 잔마다 내 별점과 소감, 오늘의 한 잔(♥).
+// 가격·회비는 받지도 그리지도 않는다. 글꼴은 휴대폰 기본 글꼴만 쓴다.
+export function resultCard({ nickname, label, date, theme, rows }) {
+  return render(layout((api) => {
+    header(api, label, [formatDate(date), nickname ? `${nickname}님의 기록` : ''].filter(Boolean).join(' · '));
+    if (theme) { api.text(theme, 38, { weight: 700, color: WINE }); api.gap(10); }
+    const fav = rows.find((r) => r.fav);
+    if (fav) {
+      api.text('♥ 오늘의 한 잔', 32, { weight: 700, color: '#a0522d' });
+      api.text([fav.glass, fav.name].filter(Boolean).join(' · '), 46, { weight: 800, lh: 1.3 });
+      if (fav.rating) api.text(stars(fav.rating), 44, { color: '#b8860b' });
+      api.gap(18);
+    }
+    api.rect(PAD, api.y, W - PAD * 2, 3, '#d9e2d3');
+    api.gap(30);
+    for (const r of rows) {
+      api.text(`${r.fav ? '♥ ' : ''}${[r.glass, r.name].filter(Boolean).join(' · ')}`, 40, { weight: 700, lh: 1.3 });
+      const sub = [colorLabel(r.color), r.rating ? stars(r.rating) : ''].filter(Boolean).join('  ');
+      if (sub) api.text(sub, 32, { color: '#333' });
+      if (r.comment) api.text(r.comment, 32, { color: '#444' });
+      api.gap(12);
+      api.rect(PAD, api.y, W - PAD * 2, 2, '#e6ece1');
+      api.gap(26);
+    }
+    footer(api, { noNick: true });
+  }));
+}
+
 // ---- 보내기·저장 ----
 
 export function download(blob, filename) {

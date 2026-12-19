@@ -1,6 +1,5 @@
 // 모임 정보 저장(휴대폰 안). 참석자: 받은 모임. 주최자: 내가 만든 모임(주최자 휴대폰에만).
 import { meta, notes } from './db.js';
-import { normalizeNote } from './note-model.js';
 import { CodeError } from './codec.js';
 
 const KEY = 'meetings';
@@ -58,22 +57,51 @@ async function applyList(incoming) {
   return { meeting: m, what: 'list' };
 }
 
+// 공개: 받은 모임의 잔 정보에만 채운다. 참석자가 쓴 기록은 지우지도 고치지도 않는다.
+// 일부 잔만 먼저 공개해도 되고, 나중에 받은 공개 코드는 그 잔들만 더 채운다.
 async function applyReveal(r) {
   const m = await getMeeting(r.key);
   if (!m) throw new CodeError('이 코드에 맞는 모임이 이 휴대폰에 없어요. 먼저 "모임 받기"로 모임을 받아 주세요.');
-  const list = await meetingNotes(m.key);
-  // 와인 이름과 라벨 정보: 모임 목록에도, 그 잔에 쓴 기록에도 채운다
+  const done = [];
   for (const [idx, w] of Object.entries(r.wines || {})) {
     const i = Number(idx);
-    if (!m.glasses[i]) continue;
+    if (!m.glasses[i] || !m.glasses[i].hidden) continue;
     m.glasses[i] = { ...m.glasses[i], ...w, revealed: true };
-    for (const n of list.filter((x) => x.glass === i)) {
-      await notes.put(normalizeNote({ ...n, name: w.name || n.name, revealed: true, pendingName: false, updatedAt: Date.now() }));
-    }
+    done.push(i);
   }
   m.revealedAt = Date.now();
   await saveMeeting(m);
-  return { meeting: m, what: 'names' };
+  return { meeting: m, what: 'names', glasses: done };
+}
+
+// 기록 한 장을 화면에 보일 때: 나중에 공개하는 잔이면 공개 전후로 제목과 실제 와인을 정한다.
+// 기록 자체(n)는 그대로 두고 보여 주기만 바꾼다.
+const PENDING_NAME = /^잔 \d+ \(나중에 공개\)$/;
+export function wineView(n, m) {
+  const g = m && Number.isInteger(n.glass) ? m.glasses[n.glass] : null;
+  if (!g || !g.hidden) return { title: n.name || '', blind: false, actual: null };
+  const label = glassName(m, n.glass);
+  if (g.revealed) {
+    const guessName = n.name && !PENDING_NAME.test(n.name) && n.name !== g.name ? n.name : '';
+    return { title: g.name || guessName || label, blind: true, actual: g, glassLabel: label };
+  }
+  return { title: `${label} (나중에 공개)`, blind: true, actual: null, glassLabel: label };
+}
+
+// 모임 열쇠 → 모임 (목록 화면에서 한 번에 찾기)
+export async function meetingMap() {
+  const map = {};
+  for (const m of await listMeetings()) map[m.key] = m;
+  return map;
+}
+
+// 오늘의 한 잔: ♥ 고른 잔, 없으면 별점이 가장 높은 잔(같으면 앞 잔)
+export function favoriteIndex(byGlass) {
+  const fav = byGlass.findIndex((n) => n && n.fav);
+  if (fav >= 0) return fav;
+  let best = -1;
+  byGlass.forEach((n, i) => { if (n && n.rating && (best < 0 || n.rating > byGlass[best].rating)) best = i; });
+  return best;
 }
 
 // ---------- 주최자 ----------

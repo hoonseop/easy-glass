@@ -322,6 +322,7 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await me.getByRole('heading', { name: /잔 2 \(나중에 공개\)/ }).waitFor();
     await me.locator('#grape-suggest').getByRole('button', { name: '리슬링' }).click();
     await saveNote(me);
+    const before = await allNotes(me);
     // 공개 코드
     await me.goto(base + '#/receive');
     await me.fill('#code-input', reveal);
@@ -329,7 +330,7 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await me.getByText('잔 2 · 가상 와인 2').waitFor();
     const notes = await allNotes(me);
     const g2 = notes.find((x) => x.glass === 1);
-    assert.equal(g2.name, '가상 와인 2');
+    assert.deepEqual(notes, before, '공개를 받았는데 기록이 바뀜');
     assert.deepEqual(g2.grapes, ['리슬링']); // 내가 적은 짐작은 그대로
     assert.equal(notes.find((x) => x.glass === 0).rating, 5);
     // 잘못된 코드
