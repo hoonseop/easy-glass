@@ -1148,6 +1148,79 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await ctx.close();
   });
 
+  await test('사진 포함 내보내기와 되살리기: 라벨 사진·모임 별도 사진·대표 사진 고른 것까지 옮겨지고, 예상 크기가 보이며, 사진 빼고 내보내기와 사진 없는 예전 파일도 된다', async () => {
+    const ctx = await shotCtx({ acceptDownloads: true }); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base, '사진옮김');
+    const m = { key: '4141', label: '가상 옮길 사진 모임', date: '2027-01-08', glasses: FAKE8.slice(0, 2).map((g) => ({ ...g, hidden: false })) };
+    const { ids } = await seedMeeting(page, m, [5, 3], { 0: { front: LABEL_A, back: LABEL_B } });
+    await page.goto(base + '#/meeting/4141');
+    await page.locator('#cover-extra-file').setInputFiles(BOTTLES);
+    await page.locator('#cover-extra .photo-thumb').waitFor();
+    await page.locator('#cover-0-back').click();
+    await page.locator('#cover-0-back[aria-pressed="true"]').waitFor();
+    const before = (await storedPhotos(page)).sort((a, b) => a.id.localeCompare(b.id));
+    assert.equal(before.length, 3);
+    await page.goto(base + '#/backup');
+    const sizeText = await page.locator('#backup-size').innerText();
+    assert.match(sizeText, /예상 파일 크기: 약 [\d.]+(KB|MB) \(사진을 빼면 약 \d+KB\)/);
+    await shot(page, 'backup-size');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '파일로 저장하기' }).click()]);
+    assert.match(dl.suggestedFilename(), /^easy-glass-backup-\d{8}\.txt$/);
+    const file = path.join(tmp, 'with-photos.txt'); await dl.saveAs(file);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(data.format, 3); assert.equal(data.photos.length, 3);
+    assert.deepEqual(data.meetings.find((x) => x.key === '4141').cover, { type: 'label', note: ids[0], slot: 'back' });
+    // 예상 크기와 실제 크기가 크게 다르지 않다(±10%)
+    const est = Number(sizeText.match(/약 ([\d.]+)(KB|MB)/)[1]) * (sizeText.includes('MB (') ? 1024 * 1024 : 1024);
+    const real = fs.statSync(file).size;
+    assert.ok(Math.abs(est - real) / real < 0.1, `예상 ${est}, 실제 ${real}`);
+    // 사진 빼고
+    await page.locator('#backup-nophoto-btn').click();
+    const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '사진 뺀 파일 저장하기' }).click()]);
+    const file2 = path.join(tmp, 'no-photos.txt'); await dl2.saveAs(file2);
+    const data2 = JSON.parse(fs.readFileSync(file2, 'utf8'));
+    assert.deepEqual(data2.photos, []); assert.equal(data2.notes.length, 2);
+    assert.ok(fs.statSync(file2).size < real / 5);
+    await ctx.close();
+
+    // 빈 휴대폰에 되살리기
+    const ctx2 = await newContext({}, base); const p2 = await ctx2.newPage(); const errs2 = await watchErrors(p2);
+    await p2.goto(base);
+    await p2.getByRole('link', { name: '내보낸 기록 파일이 있어요' }).click();
+    await p2.locator('#restore-file').setInputFiles(file);
+    await p2.locator('#restore-result').waitFor();
+    assert.match(await p2.locator('#restore-result').innerText(), /새로 들어온 기록 2개.*사진 3장/);
+    const after = (await storedPhotos(p2)).sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(after.map((p) => [p.id, p.size, p.w, p.h, p.b64]), before.map((p) => [p.id, p.size, p.w, p.h, p.b64]));
+    assert.deepEqual((await coverNow(p2, '4141')).id, `note:${ids[0]}:back`);
+    await p2.goto(base + '#/meeting/4141');
+    await p2.locator('#cover-0-back[aria-pressed="true"]').waitFor();
+    await p2.locator('#cover-extra .photo-thumb').waitFor();
+    // 같은 파일을 한 번 더: 사진이 늘지 않는다
+    await p2.goto(base + '#/restore');
+    await p2.locator('#restore-file').setInputFiles(file);
+    await p2.locator('#restore-result', { hasText: '이미 있던 기록 2개' }).waitFor();
+    assert.ok(!/사진 \d+장/.test(await p2.locator('#restore-result').innerText()));
+    assert.equal((await storedPhotos(p2)).length, 3);
+    await ctx2.close();
+
+    // 사진 없는 예전 파일(형식 2)과 사진 뺀 파일
+    const ctx3 = await newContext({}, base); const p3 = await ctx3.newPage(); const errs3 = await watchErrors(p3);
+    await onboard(p3, base);
+    const old = path.join(tmp, 'easy-glass-backup-v020.txt');
+    fs.writeFileSync(old, JSON.stringify({ kind: 'easy-glass-backup', format: 2, exportedAt: '2027-01-01T00:00:00Z', nickname: '포도알', notes: [{ id: 'v020-x', v: 2, name: '가상 0.2.0 파일 기록', date: '2027-01-01', rating: 4, createdAt: 1, updatedAt: 2 }], meetings: [], hostMeetings: [] }));
+    await p3.goto(base + '#/restore');
+    await p3.locator('#restore-file').setInputFiles(old);
+    await p3.locator('#restore-result').waitFor();
+    assert.match(await p3.locator('#restore-result').innerText(), /새로 들어온 기록 1개/);
+    await p3.locator('#restore-file').setInputFiles(file2);
+    await p3.locator('#restore-result', { hasText: '새로 들어온 기록 2개' }).waitFor(); // 앞의 결과 글이 바뀔 때까지
+    assert.deepEqual(await storedPhotos(p3), []);
+    assert.ok((await allNotes(p3)).some((n) => n.name === '가상 0.2.0 파일 기록'));
+    assert.deepEqual(errs, []); assert.deepEqual(errs2, []); assert.deepEqual(errs3, []);
+    await ctx3.close();
+  });
+
   // ---------- 당근 앱(앱 안 브라우저) ----------
   await test('앱 안 브라우저 알아보기 규칙: 당근 후보·안드로이드 웹뷰·아이폰 웹뷰는 앱 안으로, 사파리·크롬·삼성 인터넷·홈 화면 아이콘은 아니다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage();

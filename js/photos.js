@@ -59,6 +59,9 @@ export async function putPhoto(owner, slot, { blob, w, h }) {
   }
   return rec;
 }
+// 되살리기용: 이미 만든 기록을 그대로 넣는다
+export const putPhotoRecord = (rec) => tx('photos', 'readwrite', (s) => s.put(rec));
+export const getPhotoById = (id) => tx('photos', 'readonly', (s) => s.get(id)).then((r) => r || null);
 export const getPhoto = (owner, slot) => tx('photos', 'readonly', (s) => s.get(photoId(owner, slot))).then((r) => r || null);
 export const removePhoto = (owner, slot) => tx('photos', 'readwrite', (s) => s.delete(photoId(owner, slot)));
 export const photosOf = (owner) => tx('photos', 'readonly', (s) => s.index('owner').getAll(owner)).then((l) => l || []);

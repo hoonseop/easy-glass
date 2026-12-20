@@ -31,7 +31,7 @@ export async function removeMeeting(key) {
 export async function setCover(key, cover) {
   const m = await getMeeting(key);
   if (!m) return;
-  const list = (await listMeetings()).map((x) => (x.key === key ? { ...x, cover } : x));
+  const list = (await listMeetings()).map((x) => (x.key === key ? { ...x, cover, updatedAt: Date.now() } : x));
   await meta.set(KEY, list);
 }
 
