@@ -44,6 +44,7 @@ function layout(build) {
       ops.push({ t: 'text', s: str, x, y: yy + size, size, weight, color });
     },
     rect(x, yy, w, hh, color, r = 0) { ops.push({ t: 'rect', x, y: yy, w, h: hh, color, r }); },
+    image(src, x, yy, w, hh) { ops.push({ t: 'img', src, x, y: yy, w, h: hh }); },
     advance(n) { y += n; },
   };
   build(api);
@@ -57,7 +58,9 @@ function render({ ops, height }) {
   ctx.fillStyle = '#fffdf8';
   ctx.fillRect(0, 0, W, height);
   for (const op of ops) {
-    if (op.t === 'rect') {
+    if (op.t === 'img') {
+      ctx.drawImage(op.src, op.x, op.y, op.w, op.h);
+    } else if (op.t === 'rect') {
       ctx.fillStyle = op.color;
       if (op.r && ctx.roundRect) { ctx.beginPath(); ctx.roundRect(op.x, op.y, op.w, op.h, op.r); ctx.fill(); }
       else ctx.fillRect(op.x, op.y, op.w, op.h);
@@ -71,11 +74,27 @@ function render({ ops, height }) {
 }
 
 function header(api, title, sub) {
-  api.rect(0, 0, W, 170, WINE);
+  const top = api.y;
+  api.rect(0, top, W, 170, WINE);
   api.gap(46);
   api.text(title, 44, { weight: 700, color: '#fff' });
   if (sub) api.text(sub, 32, { color: '#dfe9d9' });
-  api.gap(170 - api.y + 50);
+  api.gap(top + 170 - api.y + 50);
+}
+
+// 대표 사진: 잘리지 않게 전체를 보이고, 카드 너비(1080)에 맞추되 높이는 PHOTO_MAX_H까지.
+// 세로 사진처럼 좁아지면 양옆은 옅은 바탕으로 채워 가운데에 둔다.
+export const PHOTO_MAX_H = 1080;
+export function photoBox(w, h) {
+  const k = Math.min(W / w, PHOTO_MAX_H / h);
+  const dw = Math.round(w * k); const dh = Math.round(h * k);
+  return { x: Math.round((W - dw) / 2), w: dw, h: dh };
+}
+function coverPhoto(api, bm) {
+  const b = photoBox(bm.width, bm.height);
+  api.rect(0, api.y, W, b.h, '#efeae0');
+  api.image(bm, b.x, api.y, b.w, b.h);
+  api.gap(b.h);
 }
 
 function footer(api, { noNick = false } = {}) {
@@ -156,8 +175,12 @@ export function sessionCard(title, notes) {
 
 // 모임 결과 카드: 별칭, 모임 이름·날짜·테마, 잔마다 내 별점과 소감, 오늘의 한 잔(♥).
 // 가격·회비는 받지도 그리지도 않는다. 글꼴은 휴대폰 기본 글꼴만 쓴다.
-export function resultCard({ nickname, label, date, theme, rows }) {
+// photo: 대표 사진 Blob(없으면 null). 맨 위에 두고 그 아래는 사진이 없을 때와 같다.
+export async function resultCard({ nickname, label, date, theme, rows, photo = null }) {
+  let bm = null;
+  if (photo) { try { bm = await createImageBitmap(photo); } catch (e) { bm = null; } }
   return render(layout((api) => {
+    if (bm) coverPhoto(api, bm);
     header(api, label, [formatDate(date), nickname ? `${nickname}님의 기록` : ''].filter(Boolean).join(' · '));
     if (theme) { api.text(theme, 38, { weight: 700, color: WINE }); api.gap(10); }
     const fav = rows.find((r) => r.fav);

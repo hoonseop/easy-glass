@@ -4,7 +4,7 @@ import * as settings from '../settings.js';
 import { notes } from '../db.js';
 import { getVersion, checkForUpdate } from '../update.js';
 import { shareButtons } from '../share.js';
-import { buildBackupBlob, backupFilename, markBackedUp, restoreFromText, unsavedCount } from '../backup.js';
+import { buildBackupBlob, backupFilename, markBackedUp, restoreFromText, unsavedCount, estimateBackup, sizeLabel } from '../backup.js';
 import { isStandalone, inApp, userAgent } from '../platform.js';
 import { feedbackText, copyText } from '../feedback.js';
 
@@ -103,16 +103,33 @@ function envBlock() {
 
 export async function backupView() {
   const count = await notes.count();
+  const est = count ? await estimateBackup() : null;
+  const noPhotoHolder = h('div', { id: 'backup-nophoto' });
   mount(topbar('기록 내보내기', '#/settings'), h('main', { class: 'page' },
     h('h1', {}, '기록 전체를 파일로 내보내기'),
     count === 0 ? h('p', { class: 'empty' }, '아직 내보낼 기록이 없어요.') : [
-      h('p', { class: 'lead' }, `기록 ${count}개와 받은 모임을 파일 하나로 만들어요.`),
+      h('p', { class: 'lead' }, `기록 ${count}개와 받은 모임${est.photoCount ? `, 사진 ${est.photoCount}장` : ''}을 파일 하나로 만들어요.`),
+      h('p', { class: 'notice', id: 'backup-size' }, `예상 파일 크기: 약 ${sizeLabel(est.withPhotos)}`, est.photoCount ? ` (사진을 빼면 약 ${sizeLabel(est.withoutPhotos)})` : ''),
       h('p', {}, '휴대폰을 바꾸거나, 사파리에서 홈 화면 아이콘으로 옮길 때 이 파일로 되살릴 수 있어요.'),
-      shareButtons(buildBackupBlob(), backupFilename(), {
+      shareButtons(buildBackupBlob({ withPhotos: true }), backupFilename(), {
         sendLabel: '파일 공유하기',
         hint: '공유 창에서 메모, 드라이브, 나에게 보내기 등 잘 보관되는 곳을 골라 주세요.',
         onDone: async () => { await markBackedUp(); toast('내보냈어요.'); },
       }),
+      est.photoCount ? h('section', { class: 'set-block' },
+        h('h2', {}, '사진 빼고 내보내기'),
+        h('p', { class: 'muted small' }, '파일이 너무 커서 보내기 어려우면 사진을 빼고 기록만 내보낼 수 있어요. 이 파일로 되살리면 사진은 들어오지 않아요.'),
+        h('button', {
+          type: 'button', class: 'btn btn-secondary', id: 'backup-nophoto-btn',
+          onclick: (e) => {
+            e.currentTarget.remove();
+            noPhotoHolder.replaceChildren(shareButtons(buildBackupBlob({ withPhotos: false }), backupFilename().replace('.txt', '-nophoto.txt'), {
+              sendLabel: '사진 뺀 파일 공유하기', saveLabel: '사진 뺀 파일 저장하기',
+              onDone: async () => { await markBackedUp(); toast('내보냈어요.'); },
+            }));
+          },
+        }, '사진 빼고 내보내기'),
+        noPhotoHolder) : null,
       h('p', { class: 'muted' }, '이 파일은 나중에 기록을 되살릴 때 써요. 지우지 말고 두세요.'),
     ],
   ));
@@ -129,7 +146,7 @@ export function restoreView() {
       const r = await restoreFromText(text);
       if (!settings.get('welcomeDone') && settings.get('nickname')) await settings.set('welcomeDone', true);
       result.replaceChildren(
-        h('p', { class: 'notice', id: 'restore-result' }, h('strong', {}, '되살렸어요. '), `새로 들어온 기록 ${r.added}개, 바뀐 기록 ${r.updated}개, 이미 있던 기록 ${r.same}개.`),
+        h('p', { class: 'notice', id: 'restore-result' }, h('strong', {}, '되살렸어요. '), `새로 들어온 기록 ${r.added}개, 바뀐 기록 ${r.updated}개, 이미 있던 기록 ${r.same}개${r.photos ? `, 사진 ${r.photos}장` : ''}.`),
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => go(settings.get('welcomeDone') ? '#/notes' : '#/welcome') }, '기록 보러 가기'),
       );
     } catch (e) {
