@@ -713,6 +713,271 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await ctx.close();
   });
 
+  // ---------- 3단계 (v0.3.0): 사진 ----------
+  // 시험용 사진은 여기서 그린다(지어낸 라벨과 병). 실제 사진은 저장소에 넣지 않는다.
+  const imgPage = await (await browser.newContext()).newPage();
+  await imgPage.setContent('<html><body></body></html>');
+  // kind: label(가상 라벨) | bottle(가상 병 사진). 잔무늬를 넣어 카메라 사진처럼 압축이 덜 되게 한다.
+  const makeImage = async ({ w = 1600, h = 2400, kind = 'label', text = '가상 와인', hue = 30, mark = false, noise = 18, quality = 0.92 } = {}) => {
+    const b64 = await imgPage.evaluate(({ w, h, kind, text, hue, mark, noise, quality }) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+      const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, `hsl(${hue},40%,82%)`); g.addColorStop(1, `hsl(${hue + 40},35%,55%)`);
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      const s = Math.min(w, h);
+      if (kind === 'label') {
+        x.fillStyle = '#fbf6e9'; x.fillRect(w * 0.15, h * 0.2, w * 0.7, h * 0.6);
+        x.strokeStyle = '#6b4b2a'; x.lineWidth = s * 0.01; x.strokeRect(w * 0.18, h * 0.23, w * 0.64, h * 0.54);
+        x.fillStyle = '#3b2a1a'; x.textAlign = 'center';
+        x.font = `700 ${s * 0.09}px sans-serif`; x.fillText(text, w / 2, h * 0.45);
+        x.font = `400 ${s * 0.05}px sans-serif`; x.fillText('FICTIONAL ESTATE 2020', w / 2, h * 0.55);
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const bx = w * (0.12 + i * 0.2);
+          x.fillStyle = ['#2f4a2a', '#5a1a24', '#c9b46a', '#3a2a40'][i];
+          x.fillRect(bx, h * 0.35, w * 0.12, h * 0.55); x.fillRect(bx + w * 0.04, h * 0.15, w * 0.04, h * 0.2);
+          x.fillStyle = '#f5efe0'; x.fillRect(bx + w * 0.01, h * 0.55, w * 0.1, h * 0.15);
+        }
+      }
+      if (noise) {
+        const d = x.getImageData(0, 0, w, h); let r = 12345;
+        for (let i = 0; i < d.data.length; i += 4) { r = (r * 1103515245 + 12345) & 0x7fffffff; const n = (r % (noise * 2)) - noise; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n; }
+        x.putImageData(d, 0, 0);
+      }
+      if (mark) { x.fillStyle = '#ff0000'; x.fillRect(0, 0, w * 0.15, h * 0.15); }
+      return c.toDataURL('image/jpeg', quality).split(',')[1];
+    }, { w, h, kind, text, hue, mark, noise, quality });
+    return Buffer.from(b64, 'base64');
+  };
+  // JPEG 맨 앞에 EXIF(방향, 촬영 위치)를 넣는다
+  const addExif = (jpg, orientation = 6) => {
+    const ifd0 = 8, gpsAt = ifd0 + 2 + 2 * 12 + 4, ratAt = gpsAt + 2 + 2 * 12 + 4;
+    const t = Buffer.alloc(ratAt + 24);
+    t.write('MM', 0, 'ascii'); t.writeUInt16BE(42, 2); t.writeUInt32BE(ifd0, 4);
+    t.writeUInt16BE(2, ifd0);
+    let p = ifd0 + 2;
+    t.writeUInt16BE(0x0112, p); t.writeUInt16BE(3, p + 2); t.writeUInt32BE(1, p + 4); t.writeUInt16BE(orientation, p + 8); p += 12;
+    t.writeUInt16BE(0x8825, p); t.writeUInt16BE(4, p + 2); t.writeUInt32BE(1, p + 4); t.writeUInt32BE(gpsAt, p + 8); p += 12;
+    t.writeUInt32BE(0, p);
+    t.writeUInt16BE(2, gpsAt); p = gpsAt + 2;
+    t.writeUInt16BE(0x0001, p); t.writeUInt16BE(2, p + 2); t.writeUInt32BE(2, p + 4); t.write('N\0', p + 8, 'ascii'); p += 12;
+    t.writeUInt16BE(0x0002, p); t.writeUInt16BE(5, p + 2); t.writeUInt32BE(3, p + 4); t.writeUInt32BE(ratAt, p + 8); p += 12;
+    t.writeUInt32BE(0, p);
+    [[37, 1], [33, 1], [0, 1]].forEach(([a, b], i) => { t.writeUInt32BE(a, ratAt + i * 8); t.writeUInt32BE(b, ratAt + i * 8 + 4); });
+    const body = Buffer.concat([Buffer.from('Exif\0\0', 'binary'), t]);
+    const seg = Buffer.alloc(4); seg.writeUInt16BE(0xffe1, 0); seg.writeUInt16BE(body.length + 2, 2);
+    // SOI 다음, 원래의 APP0(JFIF) 앞에
+    return Buffer.concat([jpg.slice(0, 2), seg, body, jpg.slice(2)]);
+  };
+  // JPEG 머리 부분에서 APP1(EXIF) 조각을 찾는다
+  const exifSegments = (buf) => {
+    const found = []; let i = 2;
+    while (i + 4 < buf.length && buf[i] === 0xff) {
+      const m = buf[i + 1]; if (m === 0xda) break;
+      const len = buf.readUInt16BE(i + 2);
+      if (m === 0xe1) found.push(buf.slice(i + 4, i + 10).toString('binary'));
+      i += 2 + len;
+    }
+    return found;
+  };
+  const imgFile = async (name, opts, exif = null) => {
+    let b = await makeImage(opts); if (exif) b = addExif(b, exif);
+    const f = path.join(tmp, name); fs.writeFileSync(f, b); return f;
+  };
+  // 저장된 사진 원본(Blob)을 꺼낸다
+  const storedPhotos = (page) => page.evaluate(async () => {
+    const { allPhotos } = await import('./js/photos.js');
+    const list = await allPhotos();
+    return Promise.all(list.map(async (p) => ({ id: p.id, owner: p.owner, slot: p.slot, w: p.w, h: p.h, type: p.blob.type, size: p.blob.size, b64: btoa(String.fromCharCode(...new Uint8Array(await p.blob.arrayBuffer()).slice(0, 4096))) })));
+  });
+  const LABEL_A = await imgFile('label-a.jpg', { text: '가상 와인 앞' });
+  const LABEL_B = await imgFile('label-b.jpg', { text: '가상 뒤 라벨', hue: 200 });
+  const LABEL_C = await imgFile('label-c.jpg', { text: '가상 와인 새 앞', hue: 120, w: 2400, h: 1600 });
+
+  await test('라벨 사진: 앞 라벨을 붙이면 뒤 라벨 칸이 나오고, 바꾸기·지우기가 되며, 목록 썸네일·크게 보기가 되고, 기록을 지우면 사진도 지워진다', async () => {
+    const ctx = await shotCtx(); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.fill('#wine-name', '가상 와인 사진');
+    await page.getByRole('radio', { name: '별 4개' }).click();
+    assert.equal(await page.locator('#photo-front-file').getAttribute('capture'), null); // 카메라만 열리지 않게
+    assert.equal(await page.locator('#photo-front-file').getAttribute('accept'), 'image/*');
+    assert.equal(await page.locator('#photo-back-add').count(), 0);
+    await page.locator('#photo-front-file').setInputFiles(LABEL_A);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await page.locator('#photo-back-add').waitFor();
+    assert.match(await page.locator('#label-photos').innerText(), /라이브 텍스트/);
+    await page.locator('#photo-back-file').setInputFiles(LABEL_B);
+    await page.locator('#photo-back .photo-thumb').waitFor();
+    await shot(page, 'note-form-label-photos');
+    const id = await saveNote(page);
+    let ps = await storedPhotos(page);
+    assert.deepEqual(ps.map((p) => p.slot).sort(), ['back', 'front']);
+    assert.ok(ps.every((p) => p.owner === `note:${id}` && p.type === 'image/jpeg'));
+    // 목록 썸네일
+    await page.goto(base + '#/notes');
+    await page.locator('.note-item .note-thumb').first().waitFor();
+    await shot(page, 'notes-list-thumbs');
+    // 기록 보기: 크게 보고 넘기기
+    await page.goto(base + `#/note/${id}`);
+    await page.locator('#note-photos .photo-thumb').nth(1).waitFor();
+    await page.locator('#note-photos .photo-thumb-btn').first().click();
+    await page.locator('#photo-viewer img').waitFor();
+    assert.match(await page.locator('.viewer-cap').innerText(), /앞 라벨 \(1\/2\)/);
+    await page.locator('#viewer-next').click();
+    assert.match(await page.locator('.viewer-cap').innerText(), /뒤 라벨 \(2\/2\)/);
+    await shot(page, 'note-photo-viewer');
+    await page.locator('#viewer-close').click();
+    // 바꾸기와 지우기
+    const frontBefore = ps.find((p) => p.slot === 'front');
+    await page.goto(base + `#/edit/${id}`);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await page.locator('#photo-front-file').setInputFiles(LABEL_C);
+    await page.waitForFunction(() => document.querySelector('#photo-front .photo-thumb'));
+    await page.locator('#photo-back-remove').click();
+    await page.locator('#photo-back-add').waitFor();
+    await saveNote(page);
+    ps = await storedPhotos(page);
+    assert.deepEqual(ps.map((p) => p.slot), ['front']);
+    assert.notEqual(ps[0].b64, frontBefore.b64);
+    assert.ok(ps[0].w > ps[0].h); // 가로 사진으로 바뀜
+    // 앞만 지우면 뒤 칸은 사라지지 않게(사진이 없으면 붙이기만)
+    await page.goto(base + `#/edit/${id}`);
+    await page.locator('#photo-front-remove').click();
+    await page.locator('#photo-front-add').waitFor();
+    assert.equal(await page.locator('#photo-back-add').count(), 0);
+    await page.locator('#photo-front-file').setInputFiles(LABEL_A);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await saveNote(page);
+    // 기록을 지우면 사진도
+    await page.goto(base + `#/note/${id}`);
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: '지우기' }).click();
+    await page.waitForFunction(() => location.hash === '#/notes');
+    assert.deepEqual(await storedPhotos(page), []);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('사진 처리: 다시 그려 저장한 사진은 EXIF(촬영 위치 포함)가 없고, 긴 변 1280 이하이며, 휴대폰 방향대로 선다. 평균 크기를 잰다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    // 원본: 가로 2400×1600에 방향 6(시계 방향 90도 돌려 보기)과 GPS. 왼쪽 위에 빨간 표시
+    const src = await imgFile('exif.jpg', { w: 2400, h: 1600, mark: true, text: '가상 방향 시험' }, 6);
+    assert.ok(exifSegments(fs.readFileSync(src)).some((s) => s.startsWith('Exif')));
+    await page.goto(base + '#/new');
+    await page.locator('#photo-front-file').setInputFiles(src);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await saveNote(page);
+    const [p] = await storedPhotos(page);
+    assert.equal(p.type, 'image/jpeg');
+    assert.ok(Math.max(p.w, p.h) <= 1280, `${p.w}×${p.h}`);
+    assert.equal(p.h, 1280); assert.ok(p.w < p.h, '방향이 반영되지 않음');
+    const head = Buffer.from(p.b64, 'base64');
+    assert.deepEqual(exifSegments(head), []);
+    assert.ok(!head.includes(Buffer.from('Exif')) && !head.includes(Buffer.from('MM\0*')));
+    // 빨간 표시가 돌린 뒤 자리(오른쪽 위)에 있는지
+    const corner = await page.evaluate(async () => {
+      const { allPhotos } = await import('./js/photos.js');
+      const [r] = await allPhotos(); const bm = await createImageBitmap(r.blob);
+      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const x = c.getContext('2d'); x.drawImage(bm, 0, 0);
+      const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3));
+      return { tr: at(bm.width - 10, 10), tl: at(10, 10) };
+    });
+    assert.ok(corner.tr[0] > 200 && corner.tr[1] < 80, `오른쪽 위 ${corner.tr}`);
+    assert.ok(!(corner.tl[0] > 200 && corner.tl[1] < 80), `왼쪽 위 ${corner.tl}`);
+    // 평균 크기: 휴대폰 카메라 크기(4032×3024, 세로·가로)의 잔무늬 사진 6장
+    const sizes = [];
+    for (let i = 0; i < 6; i++) {
+      const f = await imgFile(`avg-${i}.jpg`, i % 2 ? { w: 3024, h: 4032, text: `가상 와인 ${i}`, hue: i * 50 } : { w: 4032, h: 3024, kind: 'bottle', hue: i * 50 });
+      sizes.push(await page.evaluate(async (b64) => {
+        const { processImage } = await import('./js/photos.js');
+        const bin = atob(b64); const u = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        const r = await processImage(new File([u], 'a.jpg', { type: 'image/jpeg' }));
+        return r.blob.size;
+      }, fs.readFileSync(f).toString('base64')));
+    }
+    const avg = Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length / 1024);
+    console.log(`   사진 평균 크기(1280px, 품질 0.8, 시험 그림 6장): ${avg}KB (${sizes.map((s) => Math.round(s / 1024)).join(', ')}KB)`);
+    fs.writeFileSync(path.join(tmp, 'photo-sizes.json'), JSON.stringify({ avgKB: avg, sizes }));
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('사진 저장 실패: 저장 공간이 부족해 사진 저장이 실패해도 기록은 저장되고 "사진을 저장하지 못했어요"가 뜬다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    await page.fill('#wine-name', '가상 와인 공간 부족');
+    await page.locator('#photo-front-file').setInputFiles(LABEL_A);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await page.evaluate(() => {
+      const orig = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (v, ...a) {
+        if (this.name === 'photos') throw new DOMException('가상 공간 부족', 'QuotaExceededError');
+        return orig.call(this, v, ...a);
+      };
+    });
+    await saveNote(page);
+    await page.getByText('사진을 저장하지 못했어요').waitFor();
+    assert.ok((await allNotes(page)).some((n) => n.name === '가상 와인 공간 부족'));
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('블라인드 잔: 공개 전에는 라벨 사진을 붙일 수 없고, 공개된 뒤에는 붙일 수 있다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const m = { key: '5151', label: '가상 사진 블라인드', date: '2027-01-08', glasses: FAKE8.slice(0, 2).map((g, i) => ({ ...g, hidden: i === 1 })) };
+    const codes = await hostCodes(page, m, null);
+    await receive(page, codes.list);
+    await page.goto(base + '#/new/m/5151/1');
+    await page.locator('#photo-blind').waitFor();
+    assert.equal(await page.locator('#photo-front-file').count(), 0);
+    await page.getByRole('radio', { name: '별 3개' }).click();
+    const id = await saveNote(page);
+    await receive(page, codes.reveal);
+    await page.goto(base + `#/edit/${id}`);
+    await page.locator('#photo-front-add').waitFor();
+    assert.equal(await page.locator('#photo-blind').count(), 0);
+    await page.locator('#photo-front-file').setInputFiles(LABEL_A);
+    await page.locator('#photo-front .photo-thumb').waitFor();
+    await saveNote(page);
+    assert.equal((await storedPhotos(page)).filter((p) => p.owner === `note:${id}`).length, 1);
+    // 모임 코드에는 사진이 들어가지 않는다
+    assert.ok(codes.list.length < 2000 && codes.reveal.length < 2000);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('0.2.0 호환: 사진 저장소가 없던 데이터베이스(버전 1)의 기록과 모임이 사진 없이 그대로 읽힌다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage();
+    await page.goto(base + 'manifest.webmanifest'); // 앱이 열리기 전, 같은 주소에서 옛 데이터베이스를 만든다
+    await page.evaluate(() => new Promise((res, rej) => {
+      const r = indexedDB.open('easy-glass', 1);
+      r.onupgradeneeded = () => { const db = r.result; db.createObjectStore('notes', { keyPath: 'id' }).createIndex('date', 'date'); db.createObjectStore('meta', { keyPath: 'key' }); };
+      r.onsuccess = () => {
+        const t = r.result.transaction(['notes', 'meta'], 'readwrite');
+        t.objectStore('notes').put({ id: 'v020-1', v: 2, name: '가상 0.2.0 기록', date: '2027-01-08', color: 'red', rating: 5, comment: '가상 소감', acidity: 3, meetingKey: '7070', glass: 0, createdAt: 1, updatedAt: 2, grapes: [], aromas: [], aromaCustom: [] });
+        t.objectStore('meta').put({ key: 'meetings', value: [{ key: '7070', label: '가상 0.2.0 모임', date: '2027-01-08', theme: '가상 테마', intro: '', glasses: [{ color: 'red', hidden: false, name: '가상 0.2.0 기록' }], receivedAt: 1 }] });
+        t.oncomplete = () => { r.result.close(); res(); }; t.onerror = () => rej(t.error);
+      };
+    }));
+    const errs = await watchErrors(page);
+    await onboard(page, base);
+    const ver = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('easy-glass'); r.onsuccess = () => { res({ v: r.result.version, stores: [...r.result.objectStoreNames] }); r.result.close(); }; }));
+    assert.equal(ver.v, 2); assert.deepEqual(ver.stores.sort(), ['meta', 'notes', 'photos']);
+    await page.goto(base + '#/note/v020-1');
+    await page.getByRole('heading', { name: '가상 0.2.0 기록' }).waitFor();
+    assert.equal(await page.locator('#note-photos').count(), 0);
+    assert.match(await page.locator('.detail-row', { hasText: '산도' }).innerText(), /약간 높음/);
+    await page.goto(base + '#/meeting/7070');
+    await page.getByRole('heading', { name: '가상 0.2.0 모임' }).waitFor();
+    await page.goto(base + '#/notes');
+    await page.getByText('가상 0.2.0 기록').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
   // ---------- 당근 앱(앱 안 브라우저) ----------
   await test('앱 안 브라우저 알아보기 규칙: 당근 후보·안드로이드 웹뷰·아이폰 웹뷰는 앱 안으로, 사파리·크롬·삼성 인터넷·홈 화면 아이콘은 아니다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage();

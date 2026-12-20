@@ -7,6 +7,8 @@ import { stamp } from '../backup.js';
 import { labelParts } from '../note-model.js';
 import { getMeeting, notesByGlass, meetingNotes, meetingMap, wineView } from '../meetings.js';
 import { homeGuideCard } from './guides.js';
+import { allPhotos, notePhotos, noteOwner, removeOwner, photoImg } from '../photos.js';
+import { openViewer } from './photo-ui.js';
 
 // 파일 이름은 영문으로 (한글 이름을 버리는 브라우저가 있음)
 const cardName = (kind) => `easy-glass-${kind}-${stamp()}-${Date.now().toString(36).slice(-4)}.png`;
@@ -36,9 +38,21 @@ export function grapeGroups(list) {
   return [...map.values()].sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || a.title.localeCompare(b.title, 'ko'));
 }
 
+// 기록 id → 썸네일로 쓸 사진(앞 라벨, 없으면 뒤 라벨)
+let THUMBS = {};
+async function loadThumbs() {
+  THUMBS = {};
+  for (const p of await allPhotos()) {
+    if (!p.owner.startsWith('note:')) continue;
+    const id = p.owner.slice(5);
+    if (p.slot === 'front' || !THUMBS[id]) THUMBS[id] = p;
+  }
+}
+
 function noteItem(n) {
+  const t = THUMBS[n.id];
   return h('a', { class: 'note-item', href: `#/note/${n.id}` },
-    h('span', { class: 'dot', 'data-color': n.color }),
+    t ? photoImg(t, { class: 'note-thumb', alt: '' }) : h('span', { class: 'dot', 'data-color': n.color }),
     h('span', { class: 'note-main' },
       h('span', { class: 'note-name' }, displayName(n)),
       h('span', { class: 'note-sub' }, [formatDate(n.date), colorLabel(n.color), (n.grapes || []).join(', ')].filter(Boolean).join(' · ')),
@@ -50,6 +64,7 @@ function noteItem(n) {
 export async function notesView(mode = 'date') {
   const L = await lookups();
   MEETINGS = await meetingMap();
+  await loadThumbs();
   const all = (await notes.all()).map(L.enrich).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt - a.createdAt));
 
   const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: '이름, 생산자, 산지, 품종, 향으로 찾기', 'aria-label': '기록 찾기' });
@@ -158,6 +173,8 @@ export async function noteDetailView(id) {
   const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
   MEETINGS = meeting ? { [meeting.key]: meeting } : {};
   const wv = wineView(n, meeting);
+  const ph = await notePhotos(n.id);
+  const photoItems = [['front', '앞 라벨'], ['back', '뒤 라벨']].filter(([k]) => ph[k]).map(([k, label]) => ({ rec: ph[k], label }));
   const look = [n.depth != null ? DEPTHS[n.depth] : '', hueLabel(n.hue)].filter(Boolean);
   const tastes = SCALES.filter((s) => n[s.id] != null);
 
@@ -166,6 +183,9 @@ export async function noteDetailView(id) {
     h('p', { class: 'lead' }, [formatDate(n.date), colorLabel(n.color), n.meetingLabel].filter(Boolean).join(' · ')),
     n.rating ? h('p', { class: 'big-stars', 'aria-label': `별 ${n.rating}개` }, stars(n.rating)) : null,
     n.comment ? h('p', { class: 'quote' }, n.comment) : null,
+    photoItems.length ? h('div', { class: 'photo-row', id: 'note-photos' }, photoItems.map((it, i) => h('button', {
+      type: 'button', class: 'photo-thumb-btn', 'aria-label': `${it.label} 크게 보기`, onclick: () => openViewer(photoItems, i),
+    }, photoImg(it.rec, { class: 'photo-thumb', alt: it.label })))) : null,
 
     wv.blind ? blindBlock(n, wv) : null,
     !wv.blind && n.labelLine ? h('dl', { class: 'detail' },
@@ -199,6 +219,7 @@ export async function noteDetailView(id) {
         onclick: async () => {
           if (!confirm('이 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.')) return;
           await notes.remove(n.id);
+          await removeOwner(noteOwner(n.id)); // 그 기록의 사진도 함께
           toast('기록을 지웠어요.');
           go('#/notes');
         },

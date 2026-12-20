@@ -6,6 +6,8 @@ import { notes, meta, newId } from '../db.js';
 import * as settings from '../settings.js';
 import { emptyNote, normalizeNote, vintageError, LABEL_FIELDS, GRAPE_SUGGESTIONS, cleanGrapes } from '../note-model.js';
 import { getMeeting, meetingNotes, notesByGlass, glassName, recentMeeting, wineView } from '../meetings.js';
+import { notePhotos, noteOwner, putPhoto, removePhoto, PhotoError } from '../photos.js';
+import { photoSlot, openViewer, LIVE_TEXT_HINT } from './photo-ui.js';
 
 const hasContent = (d) => !!(d.name || d.rating || d.comment);
 
@@ -48,6 +50,9 @@ export async function noteFormView(editId, mk = null) {
   }
 
   const inMeeting = !!d.meetingKey;
+  // 라벨 사진: 지금 보이는 사진(ph)과 저장할 때 바꿀 것(chg: 자리 → 새 사진 | null=지우기)
+  const ph = editId ? await notePhotos(editId) : { front: null, back: null };
+  const chg = {};
   const saveDraft = () => { if (!editId && !inMeeting) meta.set('draft', d); };
   const todayMeeting = editId || inMeeting ? null : await recentMeeting();
   const noTannin = () => tanninMode(d.color) === 'hidden';
@@ -122,6 +127,28 @@ export async function noteFormView(editId, mk = null) {
       h('label', { class: 'field-label', for: 'comment' }, '한 줄 소감'),
       ta,
     ];
+  }
+
+  // ---- 라벨 사진 (앞 한 장, 원하면 뒤 한 장) ----
+  const photoHolder = h('section', { class: 'photo-block', id: 'label-photos' });
+  function drawPhotos() {
+    const v = inMeeting ? wineView(d, meeting) : null;
+    if (v && v.blind && !v.actual) {
+      photoHolder.replaceChildren(h('p', { class: 'muted small', id: 'photo-blind' }, '공개된 뒤에 라벨 사진을 붙일 수 있어요.'));
+      return;
+    }
+    const items = ['front', 'back'].filter((k) => ph[k]).map((k) => ({ rec: ph[k], label: k === 'front' ? '앞 라벨' : '뒤 라벨' }));
+    const slot = (k, label, addLabel) => photoSlot({
+      id: `photo-${k}`, label, addLabel, rec: ph[k],
+      onChange: (p) => { ph[k] = p; chg[k] = p; drawPhotos(); },
+      onOpen: () => openViewer(items, items.findIndex((x) => x.rec === ph[k])),
+    });
+    photoHolder.replaceChildren(
+      h('p', { class: 'field-label' }, '라벨 사진'),
+      slot('front', '앞 라벨', '라벨 사진 붙이기'),
+      ph.front || ph.back ? slot('back', '뒤 라벨', '뒤 라벨도 붙이기') : null,
+      ph.front || ph.back ? h('p', { class: 'muted small' }, LIVE_TEXT_HINT) : null,
+    );
   }
 
   // ---- 빈티지·생산자·산지·품종 (펼치지 않고 보이는 칸) ----
@@ -261,9 +288,18 @@ export async function noteFormView(editId, mk = null) {
     });
     if (noTannin()) note.tannin = null;
     await notes.put(note);
+    // 사진은 기록을 저장한 다음에. 사진 저장이 실패해도 기록은 지킨다.
+    let photoFail = false;
+    for (const [k, p] of Object.entries(chg)) {
+      try {
+        if (p) await putPhoto(noteOwner(note.id), k, p);
+        else await removePhoto(noteOwner(note.id), k);
+      } catch (e) { photoFail = true; if (!(e instanceof PhotoError)) console.error(e); }
+    }
     if (remember) await settings.rememberWine(note);
     if (!editId) await meta.remove('draft');
     go(`#/saved/${note.id}`);
+    if (photoFail) setTimeout(() => toast('사진을 저장하지 못했어요. 기록은 저장됐어요.'), 300);
   }
 
   function draw() {
@@ -280,6 +316,7 @@ export async function noteFormView(editId, mk = null) {
         nameBlock(),
         colorBlock(),
         ratingBlock(),
+        photoHolder,
         labelBlock(),
         h('h2', { class: 'fold-title' }, '조금 더 적어 보고 싶다면'),
         foldHolder,
@@ -288,6 +325,7 @@ export async function noteFormView(editId, mk = null) {
       ),
     );
     redrawFolds();
+    drawPhotos();
   }
 
   draw();

@@ -3,7 +3,8 @@ import { normalizeNote, NOTE_FORMAT, isOldFormat } from './note-model.js';
 
 // 같은 주소(hoonseop.github.io)의 다른 앱과 겹치지 않도록 이름 앞에 easy-glass를 붙인다.
 export const DB_NAME = 'easy-glass';
-const DB_VERSION = 1;
+// 2 (v0.3.0): 사진 저장소(photos)를 더했다. 기록·모임 저장소는 그대로라 0.2.0 자료가 그대로 읽힌다.
+const DB_VERSION = 2;
 let dbPromise = null;
 
 function open() {
@@ -19,6 +20,11 @@ function open() {
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' });
       }
+      if (!db.objectStoreNames.contains('photos')) {
+        // id = '<주인>:<자리>'  주인: 'note:<기록 id>' | 'meeting:<모임 열쇠>'  자리: front | back | extra
+        const s = db.createObjectStore('photos', { keyPath: 'id' });
+        s.createIndex('owner', 'owner');
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -26,7 +32,7 @@ function open() {
   return dbPromise;
 }
 
-function tx(store, mode, fn) {
+export function tx(store, mode, fn) {
   return open().then((db) => new Promise((resolve, reject) => {
     const t = db.transaction(store, mode);
     const s = t.objectStore(store);
