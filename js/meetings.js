@@ -19,6 +19,41 @@ export async function saveMeeting(m) {
   await meta.set(KEY, [{ ...m, updatedAt: Date.now() }, ...list].slice(0, 30));
 }
 
+// 참석자가 받은 모임 지우기: 모임 정보와 그 모임의 별도 사진만. 그 모임에서 쓴 기록과 라벨 사진은 남긴다.
+export async function removeMeeting(key) {
+  await meta.set(KEY, (await listMeetings()).filter((x) => x.key !== key));
+  const { removeOwner, meetingOwner } = await import('./photos.js');
+  await removeOwner(meetingOwner(key));
+}
+
+// 결과 카드 대표 사진 고른 것을 모임에 기억한다.
+// cover: { type: 'label', note, slot } | { type: 'extra' } | { type: 'none' } | null(고르지 않음 → 기본값)
+export async function setCover(key, cover) {
+  const m = await getMeeting(key);
+  if (!m) return;
+  const list = (await listMeetings()).map((x) => (x.key === key ? { ...x, cover } : x));
+  await meta.set(KEY, list);
+}
+
+// 대표 사진 정하기. byGlass: 잔마다 기록, photosOf(noteId) → { front, back }, extra: 모임 별도 사진
+// 돌려주는 값: { rec, from } from = 'label' | 'extra' | 'default' | 'none'
+export function resolveCover(m, byGlass, notePh, extra) {
+  const c = m.cover;
+  if (c && c.type === 'none') return { rec: null, from: 'none' };
+  if (c && c.type === 'extra' && extra) return { rec: extra, from: 'extra' };
+  if (c && c.type === 'label') {
+    const ph = notePh[c.note];
+    const inMeeting = byGlass.some((n) => n && n.id === c.note);
+    if (inMeeting && ph && ph[c.slot]) return { rec: ph[c.slot], from: 'label' };
+  }
+  // 기본값: 오늘의 한 잔의 앞 라벨, 없으면 뒤 라벨, 그것도 없으면 사진 없이
+  const fav = favoriteIndex(byGlass);
+  const n = fav >= 0 ? byGlass[fav] : null;
+  const ph = n ? notePh[n.id] : null;
+  const rec = ph ? (ph.front || ph.back) : null;
+  return { rec: rec || null, from: rec ? 'default' : 'none' };
+}
+
 // 가장 최근에 받은 모임(새 기록 쓰기에서 잔을 고를 때). 이틀 안에 받은 것만.
 export async function recentMeeting() {
   const list = await listMeetings();

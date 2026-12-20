@@ -143,12 +143,12 @@ export async function noteFormView(editId, mk = null) {
       onChange: (p) => { ph[k] = p; chg[k] = p; drawPhotos(); },
       onOpen: () => openViewer(items, items.findIndex((x) => x.rec === ph[k])),
     });
-    photoHolder.replaceChildren(
+    photoHolder.replaceChildren(...[
       h('p', { class: 'field-label' }, '라벨 사진'),
       slot('front', '앞 라벨', '라벨 사진 붙이기'),
       ph.front || ph.back ? slot('back', '뒤 라벨', '뒤 라벨도 붙이기') : null,
       ph.front || ph.back ? h('p', { class: 'muted small' }, LIVE_TEXT_HINT) : null,
-    );
+    ].filter(Boolean));
   }
 
   // ---- 빈티지·생산자·산지·품종 (펼치지 않고 보이는 칸) ----

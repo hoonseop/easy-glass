@@ -356,3 +356,11 @@ textarea.input { min-height: 96px; resize: vertical; }
 .viewer-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .viewer-cap { color: #fff; margin: 0; }
 .viewer-actions { display: flex; gap: 0.5rem; }
+
+/* 대표 사진 고르기 */
+.cover-opts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+.cover-opt { display: inline-flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.4rem; border: 2px solid #d9e2d3; border-radius: 10px; background: #fff; font: inherit; color: inherit; cursor: pointer; margin: 0.25rem 0.4rem 0.25rem 0; }
+.cover-opt.on { border-color: #3d5a3a; background: #eef3ea; font-weight: 700; }
+.cover-thumb { width: 88px; height: 88px; object-fit: cover; border-radius: 6px; }
+.cover-opt-label { font-size: 0.95rem; }
+.result-preview { width: 100%; height: auto; border: 1px solid #d9e2d3; border-radius: 8px; margin: 0.75rem 0; }

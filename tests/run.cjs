@@ -978,6 +978,176 @@ const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true
     await ctx.close();
   });
 
+  // 모임과 잔 기록, 라벨 사진을 바로 넣는다. photos: { 잔 번호: { front?: 파일, back?: 파일 } }
+  const BOTTLES = await imgFile('bottles.jpg', { w: 2400, h: 1600, kind: 'bottle', hue: 20 });
+  const seedMeeting = async (page, m, ratings, photos = {}, favAt = -1) => {
+    const codes = await hostCodes(page, m, null);
+    await receive(page, codes.list);
+    const files = {};
+    for (const [i, slots] of Object.entries(photos)) for (const [slot, f] of Object.entries(slots)) files[`${i}:${slot}`] = fs.readFileSync(f).toString('base64');
+    const ids = await page.evaluate(async ({ key, ratings, files, favAt }) => {
+      const { notes, newId } = await import('./js/db.js');
+      const { emptyNote, normalizeNote } = await import('./js/note-model.js');
+      const ph = await import('./js/photos.js');
+      const ids = [];
+      for (let i = 0; i < ratings.length; i++) {
+        if (ratings[i] == null) { ids.push(null); continue; }
+        const id = newId();
+        await notes.put(normalizeNote({ ...emptyNote(), id, meetingKey: key, glass: i, name: `잔 ${i + 1}`, rating: ratings[i], fav: i === favAt, createdAt: Date.now(), updatedAt: Date.now() }));
+        for (const slot of ['front', 'back']) {
+          const b64 = files[`${i}:${slot}`];
+          if (!b64) continue;
+          const u = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          await ph.putPhoto(ph.noteOwner(id), slot, await ph.processImage(new File([u], 'a.jpg', { type: 'image/jpeg' })));
+        }
+        ids.push(id);
+      }
+      return ids;
+    }, { key: m.key, ratings, files, favAt });
+    await page.goto(base + '#/notes'); // 같은 주소로 다시 가면 화면이 새로 그려지지 않으므로 한 번 비켜 둔다
+    await page.locator('#search').waitFor();
+    return { codes, ids };
+  };
+  const coverNow = (page, key) => page.evaluate(async (key) => {
+    const mm = await import('./js/meetings.js'); const ph = await import('./js/photos.js');
+    const m = await mm.getMeeting(key); const byGlass = mm.notesByGlass(m, await mm.meetingNotes(key));
+    const notePh = {}; for (const n of byGlass) if (n) notePh[n.id] = await ph.notePhotos(n.id);
+    const r = mm.resolveCover(m, byGlass, notePh, await ph.getPhoto(ph.meetingOwner(key), 'extra'));
+    return { from: r.from, id: r.rec ? r.rec.id : null, cover: m.cover || null };
+  }, key);
+  const previewSize = async (page) => {
+    await page.waitForFunction(() => { const i = document.querySelector('#result-preview'); return i && i.complete && i.naturalHeight > 0; });
+    return page.locator('#result-preview').evaluate((i) => ({ w: i.naturalWidth, h: i.naturalHeight, from: i.dataset.cover }));
+  };
+
+  await test('대표 사진 고르기: 라벨 사진을 고르고, 별도 사진을 붙여 고르고, 사진 없이 만들 수 있으며, 고른 것은 다시 만들 때 그대로다', async () => {
+    const ctx = await shotCtx({ acceptDownloads: true }); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const m = { key: '6161', label: '가상 사진 모임', date: '2027-01-08', theme: '가상 테마, 병을 모아서', glasses: FAKE8.slice(0, 3).map((g) => ({ ...g, hidden: false })) };
+    const { ids } = await seedMeeting(page, m, [4, 5, 3], { 0: { front: LABEL_A, back: LABEL_B }, 1: { front: LABEL_C } });
+    await page.goto(base + '#/meeting/6161');
+    await page.locator('#cover-labels .cover-opt').nth(2).waitFor();
+    assert.equal(await page.locator('#cover-labels .cover-opt').count(), 3);
+    assert.match(await page.locator('#cover-now').innerText(), /기본/);
+    await page.locator('#make-result').click();
+    const withDefault = await previewSize(page);
+    assert.equal(withDefault.from, 'default');
+    // 라벨 사진 고르기: 잔 1 뒤 라벨
+    await page.locator('#cover-0-back').click();
+    await page.waitForFunction(() => document.querySelector('#result-preview')?.dataset.cover === 'label');
+    assert.deepEqual((await coverNow(page, '6161')).id, `note:${ids[0]}:back`);
+    // 다시 열어도 그대로
+    await page.reload();
+    await page.locator('#cover-0-back[aria-pressed="true"]').waitFor();
+    await page.locator('#make-result').click();
+    assert.equal((await previewSize(page)).from, 'label');
+    // 별도 사진 붙이기 → 그것이 대표 사진
+    await page.locator('#cover-extra-file').setInputFiles(BOTTLES);
+    await page.locator('#cover-extra .photo-thumb').waitFor();
+    await page.waitForFunction(() => document.querySelector('#result-preview')?.dataset.cover === 'extra');
+    let now = await coverNow(page, '6161');
+    assert.equal(now.id, 'meeting:6161:extra'); assert.deepEqual(now.cover, { type: 'extra' });
+    assert.equal(await page.locator('#cover-blind-note').count(), 0); // 공개 전 잔이 없으면 안내 없음
+    const withExtra = await previewSize(page);
+    await shot(page, 'meeting-cover-pick');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '결과 카드 내려받기' }).click()]);
+    const card = path.join(tmp, 'result-photo.png'); await dl.saveAs(card);
+    if (SHOTS) fs.copyFileSync(card, path.join(SHOTS, 'result-card-photo.png'));
+    // 사진 없이
+    await page.locator('#cover-none').click();
+    await page.waitForFunction(() => document.querySelector('#result-preview')?.dataset.cover === 'none');
+    const none = await previewSize(page);
+    // 가로 사진(1280×853)은 카드 너비 1080에 맞춰 높이 720
+    assert.equal(withExtra.h - none.h, 720);
+    await page.reload();
+    await page.locator('#cover-none[aria-pressed="true"]').waitFor();
+    // 대표 사진 자리: 가로·세로 모두 잘리지 않게
+    const boxes = await page.evaluate(async () => { const { photoBox } = await import('./js/share.js'); return [photoBox(1280, 960), photoBox(960, 1280), photoBox(1280, 1280)]; });
+    assert.deepEqual(boxes, [{ x: 0, w: 1080, h: 810 }, { x: 135, w: 810, h: 1080 }, { x: 0, w: 1080, h: 1080 }]);
+    // 별도 사진 바꾸기·지우기
+    await page.locator('#cover-extra-file').setInputFiles(LABEL_A);
+    await page.locator('#cover-use-extra[aria-pressed="true"]').waitFor();
+    await page.locator('#cover-extra-remove').click();
+    await page.locator('#cover-extra-add').waitFor();
+    now = await coverNow(page, '6161');
+    assert.equal(now.cover, null); assert.equal(now.from, 'default'); // 지우면 기본값으로
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('대표 사진 기본값: 오늘의 한 잔(♥, 없으면 별점이 가장 높은 잔)의 앞 라벨, 없으면 뒤 라벨, 그것도 없으면 사진 없는 기존 카드', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const g3 = FAKE8.slice(0, 3).map((g) => ({ ...g, hidden: false }));
+    // ♥ 잔 3(앞 라벨 있음)
+    let r = await seedMeeting(page, { key: '7171', label: '가상 기본값 1', date: '2027-01-08', glasses: g3 }, [5, 4, 2], { 0: { front: LABEL_A }, 2: { front: LABEL_B, back: LABEL_C } }, 2);
+    assert.equal((await coverNow(page, '7171')).id, `note:${r.ids[2]}:front`);
+    // ♥ 없음 → 별점이 가장 높은 잔 2, 뒤 라벨만 있음
+    r = await seedMeeting(page, { key: '7272', label: '가상 기본값 2', date: '2027-01-08', glasses: g3 }, [3, 5, 4], { 0: { front: LABEL_A }, 1: { back: LABEL_B } });
+    assert.equal((await coverNow(page, '7272')).id, `note:${r.ids[1]}:back`);
+    // 오늘의 한 잔에 사진이 없음 → 사진 없이(다른 잔 사진으로 대신하지 않음)
+    await seedMeeting(page, { key: '7373', label: '가상 기본값 3', date: '2027-01-08', glasses: g3 }, [5, 3, 2], { 1: { front: LABEL_A } });
+    assert.deepEqual(await coverNow(page, '7373'), { from: 'none', id: null, cover: null });
+    await page.goto(base + '#/meeting/7373');
+    await page.locator('#make-result').click();
+    const noPhoto = await previewSize(page);
+    assert.equal(noPhoto.from, 'none');
+    // 사진 없는 카드는 2단계 카드와 같은 높이
+    const plain = await page.evaluate(async () => {
+      const mm = await import('./js/meetings.js'); const { resultCard } = await import('./js/share.js'); const { glassName } = mm;
+      const m = await mm.getMeeting('7373'); const byGlass = mm.notesByGlass(m, await mm.meetingNotes('7373')); const fav = mm.favoriteIndex(byGlass);
+      const rows = m.glasses.map((g, i) => (byGlass[i] ? { glass: glassName(m, i), name: g.name, color: g.color, rating: byGlass[i].rating, comment: byGlass[i].comment, fav: i === fav } : null)).filter(Boolean);
+      const b = await resultCard({ nickname: '포도알', label: m.label, date: m.date, theme: '', rows });
+      const bm = await createImageBitmap(b); return bm.height;
+    });
+    assert.equal(noPhoto.h, plain);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('공개 전 잔이 남은 모임에서 별도 사진을 고르면 "아직 공개하지 않은 잔이 있어요" 안내가 한 줄 나온다(막지는 않음)', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const m = { key: '8181', label: '가상 공개 전 모임', date: '2027-01-08', glasses: FAKE8.slice(0, 2).map((g, i) => ({ ...g, hidden: i === 1 })) };
+    await seedMeeting(page, m, [4, 3], { 0: { front: LABEL_A } });
+    await page.goto(base + '#/meeting/8181');
+    await page.locator('#cover-extra-add').waitFor();
+    assert.equal(await page.locator('#cover-blind-note').count(), 0);
+    await page.locator('#cover-extra-file').setInputFiles(BOTTLES);
+    await page.locator('#cover-blind-note').waitFor();
+    assert.equal(await page.locator('#cover-blind-note').innerText(), '아직 공개하지 않은 잔이 있어요. 사진에 라벨이 보이지 않는지 확인해 주세요.');
+    await page.locator('#make-result').click();
+    assert.equal((await previewSize(page)).from, 'extra'); // 막지 않음
+    // 라벨 사진을 고르면 안내가 사라진다
+    await page.locator('#cover-0-front').click();
+    await page.waitForFunction(() => !document.querySelector('#cover-blind-note'));
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('모임 지우기: 참석자가 모임을 지우면 별도 사진도 지워지고, 그 모임에서 쓴 기록과 라벨 사진은 남는다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const m = { key: '9191', label: '가상 지울 모임', date: '2027-01-08', glasses: FAKE8.slice(0, 2).map((g) => ({ ...g, hidden: false })) };
+    const { ids } = await seedMeeting(page, m, [4, 3], { 0: { front: LABEL_A } });
+    await page.goto(base + '#/meeting/9191');
+    await page.locator('#cover-extra-file').setInputFiles(BOTTLES);
+    await page.locator('#cover-extra .photo-thumb').waitFor();
+    assert.ok((await storedPhotos(page)).some((p) => p.id === 'meeting:9191:extra'));
+    page.once('dialog', (d) => d.accept());
+    await page.locator('#remove-meeting').click();
+    await page.waitForFunction(() => location.hash === '#/' || location.hash === '');
+    const ps = await storedPhotos(page);
+    assert.ok(!ps.some((p) => p.owner === 'meeting:9191'));
+    assert.ok(ps.some((p) => p.id === `note:${ids[0]}:front`));
+    assert.equal((await allNotes(page)).filter((n) => n.meetingKey === '9191').length, 2);
+    assert.equal(await page.evaluate(async () => (await (await import('./js/meetings.js')).getMeeting('9191'))), null);
+    await page.goto(base + `#/note/${ids[0]}`);
+    await page.locator('#note-photos .photo-thumb').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
   // ---------- 당근 앱(앱 안 브라우저) ----------
   await test('앱 안 브라우저 알아보기 규칙: 당근 후보·안드로이드 웹뷰·아이폰 웹뷰는 앱 안으로, 사파리·크롬·삼성 인터넷·홈 화면 아이콘은 아니다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage();
